@@ -176,9 +176,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
           restore-keys: |
-            nnv-tbxmanager-${{ runner.os }}-
+            nnv-tbxmanager-v2-${{ runner.os }}-
       - name: Run shard ${{ matrix.shard }} of ${{ needs.prepare.outputs.n }}
         id: shard_run
         uses: matlab-actions/run-command@v2
@@ -199,11 +199,11 @@ jobs:
         # ETH download: only save when the restore missed AND the LAST toolbox install.m
         # fetches (sedumi) is present -> the whole toolbox list downloaded successfully.
         # `always()` so this runs despite the shard steps' continue-on-error.
-        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/toolboxes/sedumi/**') != ''
+        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/packages/sedumi/**') != ''
         uses: actions/cache/save@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
       - name: Upload shard results
         if: always()
         uses: actions/upload-artifact@v4
@@ -272,20 +272,20 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
           restore-keys: |
-            nnv-tbxmanager-${{ runner.os }}-
+            nnv-tbxmanager-v2-${{ runner.os }}-
       - name: Run high-memory tests
         uses: matlab-actions/run-command@v2
         timeout-minutes: 60
         with:
           command: cd('code/nnv'); install; addpath(genpath(fullfile(pwd,'tests'))); run_shard(1, 1, 'highmem');
       - name: Save NNV tbxmanager cache (only a COMPLETE install, only on a miss)
-        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/toolboxes/sedumi/**') != ''
+        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/packages/sedumi/**') != ''
         uses: actions/cache/save@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
       - name: Upload high-memory results
         if: always()
         uses: actions/upload-artifact@v4

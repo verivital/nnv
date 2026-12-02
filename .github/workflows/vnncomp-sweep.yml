@@ -145,9 +145,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
           restore-keys: |
-            nnv-tbxmanager-${{ runner.os }}-
+            nnv-tbxmanager-v2-${{ runner.os }}-
 
       - name: Clear committed results CSVs from the checkout (avoid polluting the artifact)
         shell: bash
@@ -195,11 +195,11 @@ jobs:
             run_all_benchmarks(bench, to, {'${{ matrix.folder }}'}, rw);
 
       - name: Save NNV tbxmanager cache (only a COMPLETE install, only on a miss)
-        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/toolboxes/sedumi/**') != ''
+        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/packages/sedumi/**') != ''
         uses: actions/cache/save@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
 
       - name: Upload ${{ matrix.folder }} results
         if: always()

@@ -9,11 +9,32 @@ if ~isfolder(tbxmanager_folder)
     mkdir(tbxmanager_folder);
 end
 
+% Keep the toolboxes inside NNV (code/nnv/tbxmanager), as with tbxmanager v1.
+% tbxmanager v2 otherwise installs into ~/.tbxmanager. startup_nnv sets the
+% same variable in later sessions. A user-provided TBXMANAGER_HOME is respected.
+if isempty(getenv('TBXMANAGER_HOME'))
+    setenv('TBXMANAGER_HOME', fullfile(root_folder, tbxmanager_folder));
+end
+
 % install mpt toobox and other dependencies
+% tbxmanager v2 is required: the v1 client's package index points at the
+% people.ee.ethz.ch file pool, which was removed in 2026 (see issue #463).
+% Prefer the verivital fork; fall back to upstream if the fork still serves v1.
 cd(tbxmanager_folder);
-urlwrite('https://raw.githubusercontent.com/verivital/tbxmanager/master/tbxmanager.m', 'tbxmanager.m');
-%urlwrite('http://www.tbxmanager.com/tbxmanager.m', 'tbxmanager.m');
-tbxmanager
+tbx_urls = {'https://raw.githubusercontent.com/verivital/tbxmanager/master/tbxmanager.m', ...
+            'https://marekwadinger.github.io/tbxmanager/tbxmanager.m'};
+for tbx_i = 1:numel(tbx_urls)
+    try
+        websave('tbxmanager.m', tbx_urls{tbx_i});
+        if contains(fileread('tbxmanager.m'), 'tbx_baseDir')   % v2 client marker
+            break;
+        end
+        fprintf('\n%s serves tbxmanager v1; trying the next source.', tbx_urls{tbx_i});
+    catch tbx_err
+        fprintf('\nCould not download %s (%s).', tbx_urls{tbx_i}, tbx_err.message);
+    end
+end
+addpath(pwd);   % v2 does not add itself to the path when called without arguments
 savepath
 fprintf('\nInstalling tbxmanager toolbox is done!');
 
@@ -86,45 +107,49 @@ fprintf('For issues or suggestions, visit: github.com/verivital/nnv/issues\n\n')
 ver()
 
 function adjust_glpk()
-    % Platform-specific path handling for glpkmex
+    % Comment out glpk.m's 'clear glpkcc' (it breaks repeated LP calls in reach).
     try
+        % Locate glpk.m: tbxmanager v2 layout, then v1 layout, then the MATLAB path.
         arch = computer('arch');  % 'glnxa64', 'win64', 'maci64', or 'maca64'
-
-        % Construct platform-specific path
-        glpk_base = fullfile('tbxmanager', 'toolboxes', 'glpkmex', '1.0', arch);
-        glpk_folder = sprintf('glpkmex_1_0_%s', arch);
-        filename = fullfile(glpk_base, glpk_folder, 'glpk.m');
-
-        % Check if file exists for this platform
-        if ~isfile(filename)
+        tbx_home = getenv('TBXMANAGER_HOME');
+        candidates = {};
+        if ~isempty(tbx_home)
+            candidates{end+1} = fullfile(tbx_home, 'packages', 'glpkmex', '1.0', 'glpk.m');
+        end
+        candidates{end+1} = fullfile('tbxmanager', 'toolboxes', 'glpkmex', '1.0', arch, ...
+            sprintf('glpkmex_1_0_%s', arch), 'glpk.m');
+        candidates{end+1} = which('glpk');
+        filename = '';
+        for k = 1:numel(candidates)
+            if ~isempty(candidates{k}) && isfile(candidates{k})
+                filename = candidates{k};
+                break;
+            end
+        end
+        if isempty(filename)
             fprintf('Note: glpkmex not found for platform %s (may not be needed)\n', arch);
             return;
         end
 
-        fid = fopen(filename);
+        % Comment out 'clear glpkcc;' by matching the line, not a fixed line number.
+        lines = splitlines(string(fileread(filename)));
+        hit = ~cellfun(@isempty, regexp(cellstr(lines), '^\s*clear\s+glpkcc\s*;?\s*$', 'once'));
+        if ~any(hit)
+            return;  % already adjusted, or a glpk.m without the statement
+        end
+        lines(hit) = "%clear glpkcc;";
+        fid = fopen(filename, 'w');
         if fid == -1
-            return;  % Could not open file
+            fprintf('Warning: Could not write to %s\n', filename);
+            return;
         end
-        cac = textscan(fid, '%s', 'Delimiter', '\n', 'whitespace', '');
-        fclose(fid);
-
-        filename2 = fullfile(glpk_base, glpk_folder, 'glpk2.m');
-        fid = fopen(filename2, 'w');
-        if fid == -1
-            return;  % Could not create temp file
-        end
-
-        change_here = 372;
-        for jj = 1 : min(change_here-1, length(cac{1}))
-            fprintf(fid, '%s\n', cac{1}{jj});
-        end
-        fprintf(fid, '%s\n', '%clear glpkcc;');
-        for jj = change_here+1 : length(cac{1})
-            fprintf(fid, '%s\n', cac{1}{jj});
+        fprintf(fid, '%s\n', lines(1:end-1));
+        if strlength(lines(end)) > 0
+            fprintf(fid, '%s\n', lines(end));
         end
         fclose(fid);
-        movefile(filename2, filename, 'f');
-    catch
-        % Silently ignore errors - glpk adjustment is optional
+        fprintf('Adjusted glpk.m (%s)\n', filename);
+    catch ME
+        fprintf('Warning: Could not adjust glpk.m: %s\n', ME.message);
     end
 end

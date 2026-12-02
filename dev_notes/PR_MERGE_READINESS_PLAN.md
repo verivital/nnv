@@ -3,7 +3,7 @@
 *2026-06-09. Author: Claude (Opus 4.8). Provenance: a multi-agent workflow synthesis (its 5 parallel
 investigators were transiently rate-limited, so the per-area deep-dives are from the synthesis + this
 session's direct code reads + **MCP verification on R2026a**). Every root cause cites a verified
-`file:line`. Companion docs: [`code/nnv/tests/soundness/TRANSFORMER_SOUNDNESS_AUDIT.md`](code/nnv/tests/soundness/TRANSFORMER_SOUNDNESS_AUDIT.md), [`CI_TEST_TRACKING.md`](CI_TEST_TRACKING.md).*
+`file:line`. Companion docs: [`code/nnv/tests/soundness/TRANSFORMER_SOUNDNESS_AUDIT.md`](../code/nnv/tests/soundness/TRANSFORMER_SOUNDNESS_AUDIT.md), [`CI_TEST_TRACKING.md`](CI_TEST_TRACKING.md).*
 
 **Hard constraint:** the branch must not merge with any *silently unsound* code path. Soundness here =
 the computed reachable set provably contains every actual output, verified empirically by Monte-Carlo

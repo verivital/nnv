@@ -9,7 +9,7 @@ function [ok, available] = validate_witness_onnx(onnx_path, x_flat, Hs, out_tol)
 %   Use it as the final gate before emitting `sat`: downgrade to `unknown` ONLY when
 %   `~ok && available` (onnxruntime ran and definitively found no violation); if
 %   `~available` (onnxruntime unavailable / replay error), trust validate_witness.
-%   See VNNCOMP2026_STRATEGY.md / VNNCOMP2026_PROGRESS.md (Pillar 2).
+%   See dev_notes/VNNCOMP2026_STRATEGY.md / dev_notes/VNNCOMP2026_PROGRESS.md (Pillar 2).
 %
 %   onnx_path : path to the ORIGINAL .onnx model.
 %   x_flat    : witness input, FLAT in ONNX order (the value written to the CE file).

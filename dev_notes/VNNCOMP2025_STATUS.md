@@ -3,7 +3,7 @@
 *Top-level competition-prep snapshot. Reflects merged master + a **real 120 s/instance sweep**
 (`results_20260610_200503`, one representative instance per benchmark folder). The authoritative
 per-benchmark detail also lives at
-[`code/nnv/examples/Submission/VNN_COMP2025/VNN_COMP2025_SUPPORT.md`](code/nnv/examples/Submission/VNN_COMP2025/VNN_COMP2025_SUPPORT.md).*
+[`code/nnv/examples/Submission/VNN_COMP2026/VNN_COMP2025_SUPPORT.md`](../code/nnv/examples/Submission/VNN_COMP2026/VNN_COMP2025_SUPPORT.md).*
 
 ## TL;DR — where we are
 

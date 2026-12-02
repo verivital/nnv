@@ -5,7 +5,7 @@ name: CI (matrix-sharded)
 # no token needed). Standard shards exclude only GPU tests (no GPU) and tests confirmed to
 # crash the runner; everything else runs (failures incl. WIP stay visible). The `report`
 # job aggregates all shard results, classifies known-WIP vs new regressions, flags crashes,
-# and gates the build. The shard count auto-scales with the suite. (See CLOUD_COMPUTE_OPTIONS.md.)
+# and gates the build. The shard count auto-scales with the suite. (See dev_notes/CLOUD_COMPUTE_OPTIONS.md.)
 
 on:
   workflow_dispatch:

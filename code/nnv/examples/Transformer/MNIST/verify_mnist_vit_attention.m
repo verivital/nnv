@@ -8,7 +8,7 @@
 % silently returning garbage bounds, so this script is expected to ERROR at the
 % reach step. That is the sound behavior. For a working transformer demo use
 % verify_mnist_vit.m (FC-simulated attention, 4/5 verified at eps=0.5).
-% Roadmap: PR_MERGE_READINESS_PLAN.md items F1/F2 (sound multi-token bound).
+% Roadmap: dev_notes/PR_MERGE_READINESS_PLAN.md items F1/F2 (sound multi-token bound).
 %
 % Author: NNV Team
 % Date: December 2025

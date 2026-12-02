@@ -9,6 +9,12 @@ if verLessThan('matlab', '9.14')
         min_version, version);
 end
 
+% tbxmanager v2 keeps its packages under TBXMANAGER_HOME (default ~/.tbxmanager).
+% install.m points it at code/nnv/tbxmanager; set the same here so restorepath
+% finds them in every new session. A user-provided TBXMANAGER_HOME is respected.
+if isempty(getenv('TBXMANAGER_HOME'))
+    setenv('TBXMANAGER_HOME', fullfile(fileparts(mfilename('fullpath')), 'tbxmanager'));
+end
 if ~exist("tbxmanager.m","file") % not added to the path
     addpath("tbxmanager");
 end

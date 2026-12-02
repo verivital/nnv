@@ -2,7 +2,7 @@
 
 > **⤴ CURRENT STATUS:** this doc's per-benchmark table below is the 10 s smoke-test sweep. For the
 > **real 120 s/instance results** (15/26 completed verdicts) and the up-to-date readiness tiers, see the
-> top-level [`VNNCOMP2025_STATUS.md`](../../../../../VNNCOMP2025_STATUS.md) (raw data:
+> top-level [`dev_notes/VNNCOMP2025_STATUS.md`](../../../../../dev_notes/VNNCOMP2025_STATUS.md) (raw data:
 > `results_20260610_200503.csv`).
 
 **Purpose:** authoritative, merge-facing summary of which VNN-COMP 2025 benchmarks the
@@ -17,7 +17,7 @@ sweeps of all 26 benchmark folders (one representative instance each):
   PR's current code, 10 s/instance)**.
 
 > Run a fresh full sweep with a realistic timeout (≥ 120 s, ideally on the CI matrix /
-> cloud — see `nnv/CLOUD_COMPUTE_OPTIONS.md`) before the final competition submission.
+> cloud — see `nnv/dev_notes/CLOUD_COMPUTE_OPTIONS.md`) before the final competition submission.
 > The 10 s cap below is a smoke-test budget, so most "timeout" rows are **compute-bound,
 > not capability- or soundness-bound**.
 
@@ -37,7 +37,7 @@ Refusals are **fail-loud** (an `error`), never a silent wrong verdict. The runne
 **gates reach on cross-validation**: when the import's forward pass does not match the
 ONNX runtime (`xval` fail), it does **not** run reach (status `-`), so a mis-imported
 network can never yield an unsound verdict. This is the property this PR's review cycle
-was built to guarantee (see `CR_TRANSFORMER_CLAUDE.md`, finding [42] and the exact-star
+was built to guarantee (see `dev_notes/CR_TRANSFORMER_CLAUDE.md`, finding [42] and the exact-star
 gate).
 
 Fresh-sweep tally (10 s budget): **unsat 2, unknown 4, timeout 17, error 3, sat 0.**
@@ -94,13 +94,13 @@ mismatch is resolved; until then the manifest runner correctly refuses to reach 
 - **Tier B — imports + reaches, compute-bound:** 15+ benchmarks (acasxu, cersyve, cgan,
   cifar100, cora, nn4sys, safenlp, sat_relu, tinyimagenet, tllverifybench, vggnet16, yolo,
   …) ran reach but hit the 10 s cap. These are **not** capability/soundness limits — they
-  need more wall-clock (cloud/parallel: see `CLOUD_COMPUTE_OPTIONS.md`).
+  need more wall-clock (cloud/parallel: see `dev_notes/CLOUD_COMPUTE_OPTIONS.md`).
 - **Tier C — fail-loud / documented can't-handle (SOUND refusal):**
   - **cctsdb_yolo** — in-graph YOLO post-processing (`Where`/`ScatterND`/`ArgMax`/
     dynamic `Reshape`); tagged `UnsupportedOp:*` → refuses (never a wrong verdict).
   - **vit_2023** — real multi-token self-attention; multi-token attention reach is
     **fail-loud** in this PR (sound). A sound multi-token bound is the documented
-    follow-up (`REMEDIATION_AND_SOUNDNESS_STRATEGY_v02.md` §B1).
+    follow-up (`dev_notes/REMEDIATION_AND_SOUNDNESS_STRATEGY_v02.md` §B1).
   - **collins_aerospace / traffic_signs / ml4acopf** — import cross-validation mismatch
     (manifest path); the runner refuses reach until the forward pass matches.
 - **Tier D — category-dispatcher import gap (manifest path works):** soundnessbench

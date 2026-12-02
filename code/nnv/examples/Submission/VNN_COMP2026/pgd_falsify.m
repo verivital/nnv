@@ -5,7 +5,7 @@ function [cex, found] = pgd_falsify(net, lb, ub, Hs, inputSize, inputFormat, nee
 %   projected gradient descent on a violation-margin loss, with the gradient from
 %   dlnetwork autodiff. Gradient-directed complement to NNV's random sampling
 %   (which found ~3x fewer SAT than the field in 2025); run FIRST, fall back to
-%   random. See VNNCOMP2026_STRATEGY.md (Pillar 1).
+%   random. See dev_notes/VNNCOMP2026_STRATEGY.md (Pillar 1).
 %
 %   The optimization runs in the NETWORK-INPUT layout: the box and seeds are mapped
 %   flat-ONNX -> net-input with the SAME reshape+permute the runner uses

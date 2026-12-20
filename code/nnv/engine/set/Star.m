@@ -1472,7 +1472,7 @@ classdef Star
             V1(map, :) = gamma*V1(map,:);
             if ~isempty(obj.Z)
                 c2 = obj.Z.c;
-                c2(map) = gamma*c2;
+                c2(map) = gamma*c2(map);
                 V2 = obj.Z.V;
                 V2(map, :) = gamma*V2(map, :);
                 new_Z = Zono(c2, V2);

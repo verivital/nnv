@@ -88,3 +88,12 @@ S = LeakyReLU.stepReach(I, index, gamma);
 
 % Should return multiple stars for crossing zero
 assert(length(S) == 2, 'stepReach with crossing zero should return 2 stars');
+
+%% Test 9: relaxed distance heuristic selects the second neuron first
+% Its estimated range is [-2,2], but the predicate constraint gives [-2,-1].
+I = Star([0 1 0; 0 0 2], [0 1], -0.5, [-1;-1], [1;1]);
+S = LeakyReLU.reach(I, 0.25, 'relax-star-dis', 'single', 0.5);
+[lb1, ub1] = S.getRange(1);
+[lb2, ub2] = S.getRange(2);
+assert(max(abs([lb1 ub1; lb2 ub2] - [-0.25 1; -0.5 -0.25]), [], 'all') < 1e-8, ...
+    'Relaxed distance heuristic scaled the wrong neuron');

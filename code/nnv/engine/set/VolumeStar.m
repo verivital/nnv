@@ -773,19 +773,16 @@ classdef VolumeStar < handle
                     error('Invalid number of input arguments');
             end
             
-            volume_lb = zeros(obj.height, obj.width, obj.depth, obj.numChannel);
-            volume_ub = zeros(obj.height, obj.width, obj.depth, obj.numChannel);
-
-            % Estimate range pixel by pixel
-                for h = 1:obj.height
-                    for w = 1:obj.width
-                        for dp = 1:obj.depth
-                            for c=1:obj.numChannel
-                                [volume_lb(h, w, dp, c), volume_ub(h, w, dp, c)] = obj.getRange(h, w, dp, c, lp_solver);
-                            end
-                        end
-                    end
-                end
+            if isempty(obj.C) || isempty(obj.d)
+                error('The VolumeStar is empty');
+            end
+            shape = [obj.height, obj.width, obj.depth, obj.numChannel];
+            F = reshape(obj.V, prod(shape), obj.numPred + 1);
+            v = lp_mins([F(:, 2:end); -F(:, 2:end)], obj.C, obj.d, obj.pred_lb, obj.pred_ub, lp_solver);
+            c = double(F(:, 1)); n = numel(c);
+            if isa(c, 'gpuArray'), c = gather(c); end
+            volume_lb = reshape(c + v(1:n), shape);
+            volume_ub = reshape(c - v(n+1:end), shape);
             
             obj.vol_lb = volume_lb;
             obj.vol_ub = volume_ub;

@@ -21,11 +21,20 @@ function [fval, exitflag, nCone] = cone_lp(f, A, b, lb, ub, lp_solver)
 %   exitflag is empty when the cone covers more than half of the predicates, or
 %   when the full LP is needed for another reason. nCone is the size of the cone.
 %
-%   See also lpsolver
+%   fval = cone_lp(F, A, b, lb, ub, lp_solver) minimises F(i, :)*x for every row i.
+%   The cones are put side by side in a few large, sparse LPs, which saves the
+%   fixed cost of a solver call per row. fval(i) is NaN where the row needs an LP
+%   of its own. Use lp_mins, which takes care of those.
+%
+%   See also lpsolver, lp_mins
 
 fval = []; exitflag = []; nCone = 0;
-n = numel(f);
+n = size(A, 2);
 s = structure(A, b, lb, ub);
+if numel(f) > n
+    fval = many(double(f), s, lp_solver);
+    return;
+end
 if isempty(s), return; end
 f = double(f(:));
 
@@ -76,31 +85,92 @@ end
 end
 
 
-function [ok, blocked] = extend(s, x, cone)
-% Give the predicates outside the cone values that satisfy all their rows. The
-% ones for which there is no value are returned in blocked.
-n = numel(x);
-blocked = [];
-for k = 1:numel(s.level)
-    y = s.level{k};
-    y = y(~cone(y));
-    lo = s.lb; hi = s.ub;
-    if k > 1
-        R = s.levelRows{k};
-        v = (s.b(R) - s.A(R, :)*x + s.coef(R).*x(s.owner(R)))./s.coef(R);
-        up = s.coef(R) > 0;
-        hi = min(hi, accumarray(s.owner(R(up)), v(up), [n 1], @min, inf));
-        lo = max(lo, accumarray(s.owner(R(~up)), v(~up), [n 1], @max, -inf));
-    end
-    blocked = y(lo(y) > hi(y) + 1e-6*(1 + abs(hi(y))));
-    if ~isempty(blocked), break; end
-    mid = (lo + hi)/2;                       % any value between the two will do
-    mid(isinf(lo) & isinf(hi)) = 0;
-    mid(isinf(lo) & ~isinf(hi)) = hi(isinf(lo) & ~isinf(hi));
-    mid(isinf(hi) & ~isinf(lo)) = lo(isinf(hi) & ~isinf(lo));
-    x(y) = mid(y);
+function fval = many(F, s, lp_solver)
+% Minimum of every row of F, NaN where the cone LP does not give it
+K = size(F, 1); n = size(F, 2);
+fval = nan(K, 1);
+if isempty(s), return; end
+F = F';
+cone = sparse(F ~= 0);
+while true                                   % close all cones at once
+    next = cone | (s.parents*double(cone) > 0);
+    if nnz(next) == nnz(cone), break; end
+    cone = next;
 end
-ok = isempty(blocked);
+size_ = full(sum(cone, 1));
+todo = find(size_ > 0 & size_ <= n/2);
+while ~isempty(todo)
+    % as many cones as fit into one LP
+    fit = cumsum(size_(todo)) <= 4000 & (1:numel(todo))*n <= 2e7;
+    fit(1) = true;
+    k = todo(fit); todo = todo(~fit);
+    [col, i] = find(cone(:, k));
+    col = col(:); i = i(:);
+    at = sub2ind([n numel(k)], col, i);
+    G = F(:, k); f = full(G(at));
+    id = zeros(n, numel(k)); id(at) = 1:numel(at);
+    [row, r] = find(cone(s.owner, k));
+    row = row(:); r = r(:);
+    if isempty(row)
+        x = s.lb(col); up = f < 0; x(up) = s.ub(col(up));
+        if ~all(isfinite(x)), continue; end
+    else
+        [e, c, v] = find(s.A(row, :));
+        e = e(:); c = c(:); v = v(:);
+        B = sparse(e, id(sub2ind(size(id), c, r(e))), v, numel(row), numel(at));
+        try
+            [~, flag, x] = lpsolver(f', B, s.b(row), [], [], s.lb(col), s.ub(col), lp_solver, 'full');
+        catch
+            continue;
+        end
+        if ~ismember(flag, {'l1', 'g5'}), continue; end
+    end
+    X = zeros(n, numel(k)); X(at) = x;
+    ok = extend(s, X, full(cone(:, k)));
+    best = accumarray(i, f.*x(:), [numel(k) 1]);
+    fval(k(ok)) = best(ok);
+end
+end
+
+
+function [ok, blocked] = extend(s, X, cone)
+% Give the predicates outside the cone values that satisfy all their rows, for
+% every column of X. ok says for which columns this worked. For a single column,
+% the predicates without a possible value are returned in blocked.
+K = size(X, 2);
+ok = true(1, K); blocked = [];
+place = zeros(size(X, 1), 1);
+for k = 1:numel(s.level)
+    y = s.level{k}; m = numel(y);
+    lo = repmat(s.lb(y), 1, K); hi = repmat(s.ub(y), 1, K);
+    if k > 1
+        place(y) = 1:m;
+        R = s.levelRows{k}; own = s.owner(R);
+        V = (s.b(R) - s.A(R, :)*X + s.coef(R).*X(own, :))./s.coef(R);
+        up = s.coef(R) > 0;
+        hi = min(hi, grouped(place(own(up)), V(up, :), [m K], @min, inf));
+        lo = max(lo, grouped(place(own(~up)), V(~up, :), [m K], @max, -inf));
+    end
+    open = ~cone(y, :);
+    bad = open & lo > hi + 1e-6*(1 + abs(hi));
+    ok = ok & ~any(bad, 1);
+    if ~any(ok), blocked = y(bad(:, 1)); return; end
+    mid = (lo + hi)/2;                       % any value between the two will do
+    none = isinf(lo) & isinf(hi); mid(none) = 0;
+    only = isinf(lo) & ~isinf(hi); mid(only) = hi(only);
+    only = isinf(hi) & ~isinf(lo); mid(only) = lo(only);
+    Y = X(y, :); Y(open) = mid(open); X(y, :) = Y;
+end
+end
+
+
+function M = grouped(i, V, shape, fun, fill)
+% M(p, k) = fun of V(i == p, k), or fill
+M = fill*ones(shape);
+if isempty(i), return; end                   % accumarray refuses empty indices
+K = shape(2); i = full(i(:)); V = full(V);
+k = repmat(1:K, numel(i), 1);
+M = accumarray([repmat(i, K, 1), k(:)], V(:), shape, fun, fill);
 end
 
 
@@ -128,8 +198,8 @@ if ~isempty(one)
     [i, j, c] = find(S(one, :));
     i = i(:); j = j(:); c = c(:);
     v = r(one(i))./c;
-    hi = min(hi, accumarray(j(c > 0), v(c > 0), [n 1], @min, inf));
-    lo = max(lo, accumarray(j(c < 0), v(c < 0), [n 1], @max, -inf));
+    hi = min(hi, grouped(j(c > 0), v(c > 0), [n 1], @min, inf));
+    lo = max(lo, grouped(j(c < 0), v(c < 0), [n 1], @max, -inf));
 end
 if any(lo > hi) || ~any(count > 1), return; end
 

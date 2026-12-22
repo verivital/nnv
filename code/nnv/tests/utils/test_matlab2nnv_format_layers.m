@@ -84,6 +84,17 @@ function test_unknown_permutation_is_refused(tc)
     verifyError(tc, @() matlab2nnv(net), 'matlab2nnv:unsupportedReshapeChain');
 end
 
+function test_image_without_or_with_two_permutations_is_refused(tc)
+    assume_format_layer(tc);
+    p = permuteLayer([2 1 3 4], 'Name', 'p');
+    q = permuteLayer([2 1 3 4], 'Name', 'q');
+    for perms = {[], [p; q]}
+        net = image_chain([formatLayer('UUUU', 'Name', 'f1'); perms{1}
+            reshapeLayer([], 'OperationDimension', 1:3, 'Name', 'r'); formatLayer('CB', 'Name', 'f2')]);
+        verifyError(tc, @() matlab2nnv(net), 'matlab2nnv:unsupportedReshapeChain');
+    end
+end
+
 function test_transposing_format_is_refused(tc)
     % 'BC' on unlabelled data moves the first dimension to the batch
     assume_format_layer(tc);

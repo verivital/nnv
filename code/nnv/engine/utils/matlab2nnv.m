@@ -494,7 +494,7 @@ function role = classify_reshape_chains(Layers, conns)
         end
         if strcmp(labels, 'UU') && ~any(isPermute)
             role(chain) = "identity";
-        elseif strcmp(labels, 'UUUU') && find(isPermute) == 1 ...
+        elseif strcmp(labels, 'UUUU') && isequal(find(isPermute), 1) ...
                 && isequal(double(Layers(body(1)).DimensionOrder(:)'), [2 1 3 4])
             role(chain) = "identity";
             role(body(1)) = "flatten";

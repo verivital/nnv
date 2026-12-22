@@ -88,7 +88,7 @@ assert(r.result == 1, r.summary);
 % bounding the gradient component by component never decides the condition.
 ridge = NN({FullyConnectedLayer([1 -1; -1 1; 1 1; -1 -1], zeros(4, 1)), ...
             ReluLayer('relu'), FullyConnectedLayer(-ones(1, 4), 1)});
-cbf = NeuralCBF(ridge, @(x) [-x(1) + x(2); -x(1) - x(2)], domain);
+cbf = NeuralCBF(ridge, @(x) [-2 * x(1) + x(2); -x(1) - 2 * x(2)], domain);
 r = cbf.verify(struct('conditions', {{'derivative'}}, 'maxBoxes', 3000));
 assert(r.result == 1, r.summary);
 

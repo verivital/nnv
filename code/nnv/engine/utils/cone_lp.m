@@ -143,6 +143,7 @@ function [ok, blocked] = extend(s, X, cone)
 K = size(X, 2);
 ok = true(1, K); blocked = [];
 place = zeros(size(X, 1), 1);
+tol = 1e-6;                                  % absolute, as for the rows of an LP solver
 for k = 1:numel(s.level)
     y = s.level{k}; m = numel(y);
     lo = repmat(s.lb(y), 1, K); hi = repmat(s.ub(y), 1, K);
@@ -155,7 +156,7 @@ for k = 1:numel(s.level)
         lo = max(lo, grouped(place(own(~up)), V(~up, :), [m K], @max, -inf));
     end
     open = ~cone(y, :);
-    bad = open & lo > hi + 1e-6*(1 + abs(hi));
+    bad = open & lo > hi + tol;
     ok = ok & ~any(bad, 1);
     if ~any(ok), blocked = y(bad(:, 1)); return; end
     mid = (lo + hi)/2;                       % any value between the two will do
@@ -164,6 +165,11 @@ for k = 1:numel(s.level)
     only = isinf(hi) & ~isinf(lo); mid(only) = lo(only);
     Y = X(y, :); Y(open) = mid(open); X(y, :) = Y;
 end
+% a large coefficient turns a small gap between lo and hi into a violated row
+if isempty(s.A), return; end
+bad = full(s.A*X) > s.b + tol & ~cone(s.owner, :);
+ok = ok & ~any(bad, 1);
+if ~any(ok), blocked = unique(s.owner(bad(:, 1))); end
 end
 
 

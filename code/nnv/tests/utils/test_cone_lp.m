@@ -172,6 +172,22 @@ n = 20; A = [eye(n); -eye(n)] + [zeros(n, 1) 0.1*ones(n, n-1); zeros(n, n)];
 [~, flag] = cone_lp([1 zeros(1, n-1)], A, ones(2*n, 1), [], [], 'linprog');
 assert(~ismember(flag, {'l-2', 'l-5', 'g3', 'g4', 'g110'}));
 
+%% Test 19: contradictory rows with large values are not called feasible
+% x1 + x2 <= 1e6 and x1 + x2 >= 1e6 + 0.5, and the same with a large coefficient
+n = 20; lb = -2e6*ones(n, 1); ub = -lb;
+for c = [1 1e6]
+    A = zeros(2, n); A(1, 1:2) = [c c]; A(2, 1:2) = [-c -c];
+    b = [1e6; -(1e6 + 0.5)];
+    [~, flag] = cone_lp(zeros(1, n), A, b, lb, ub, 'linprog');
+    assert(isempty(flag) || ~ismember(flag, {'l1', 'g5'}));
+    [~, flag] = cone_lp([zeros(1, n-1) 1], A, b, lb, ub, 'linprog');
+    assert(isempty(flag) || ~ismember(flag, {'l1', 'g5'}));
+    v = cone_lp([zeros(n-2, 2) eye(n-2); zeros(n-2, 2) -eye(n-2)], A, b, lb, ub, 'linprog');
+    assert(all(isnan(v)));
+    S = Star([zeros(n, 1) eye(n)], A, b, lb, ub);
+    assert(S.isEmptySet);
+end
+
 %% Functions
 function S = local_net(act, n, layers)
 % Each neuron sees itself and its right neighbour, as in a graph or an image.

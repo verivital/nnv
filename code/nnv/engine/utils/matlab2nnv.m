@@ -22,6 +22,9 @@ n = length(Layers);
 nnvLayers = cell(n,1);
 names = strings(n,1);
 
+% R2026b imports an ONNX Flatten/Reshape as a chain of built-in layers
+chainRole = classify_reshape_chains(Layers, conns);
+
 % Parse network layer-by-layer
 for i=1:n
     L = Layers(i);
@@ -84,11 +87,19 @@ for i=1:n
     end
     
 
+    % Part of an ONNX Flatten/Reshape chain (R2026b), see classify_reshape_chains
+    if chainRole(i) == "flatten"
+        Li = FlattenLayer(L.Name, L.NumInputs, L.NumOutputs, L.InputNames, L.OutputNames);
+        Li.Type = 'nnet.onnx.layer.FlattenInto2dLayer';
+
+    elseif chainRole(i) == "identity"
+        Li = PlaceholderLayer.parse(L);
+
     % SOUNDNESS: a MID-NETWORK softmax must NOT become an identity placeholder
     % (identity is only sound for a FINAL softmax under argmax-on-logits specs).
     % "Final" = every subsequent layer has no effect on reachability; erring
     % toward non-final is sound (the [0,1] bounds are merely looser).
-    if isa(L, 'nnet.cnn.layer.SoftmaxLayer') && ~is_final_softmax(Layers, i, conns)
+    elseif isa(L, 'nnet.cnn.layer.SoftmaxLayer') && ~is_final_softmax(Layers, i, conns)
         Li = SoftmaxLayer(L.Name);
         Li.IsFinalLayer = false;   % sound interval bounds (see SoftmaxLayer.reach)
 
@@ -425,6 +436,113 @@ function [nnvLayers, nnvConns, name2number] = process_connections(nnvLayers, con
 
     nnvConns = table(final_sources, final_dests, 'VariableNames', {'Source', 'Destination'});    
 
+end
+
+
+% R2026b imports an ONNX Flatten or Reshape as a chain of built-in layers:
+%
+%     Format 'U...U'  ->  [Permute]  ->  Reshape ...  ->  Format 'CB'
+%
+% The format layers remove and add the dimension labels. A MATLAB reshape never
+% changes the column-major element order, so only the permute layer can. With a
+% batch of one, a chain that ends in a flat vector is therefore one of these:
+%
+%   flat input ('UU'), no permute layer      -> nothing changes
+%   image input ('UUUU'), permute [2 1 3 4]  -> the ONNX (row-major) flatten
+%
+% ROLE(i) says how layer i is converted: "flatten" (the permute layer of the
+% second form), "identity" (every other layer of a chain) or "" (not in a chain).
+% SOUNDNESS: any other chain or format layer is refused. A wrong element order
+% would silently verify a different network.
+function role = classify_reshape_chains(Layers, conns)
+    role = strings(numel(Layers), 1);
+    isFormat = arrayfun(@(l) isa(l, 'nnet.cnn.layer.FormatLayer'), Layers);
+    if ~any(isFormat)
+        return;
+    end
+    layerNames = arrayfun(@(l) string(l.Name), Layers);
+    src = strip_port(string(conns.Source));
+    dst = strip_port(string(conns.Destination));
+
+    for first = reshape(find(isFormat), 1, [])
+        if role(first) ~= ""
+            continue;   % the last layer of a chain that is done
+        end
+        labels = char(Layers(first).DataFormat);
+        if isempty(labels) || any(labels ~= 'U')
+            refuse_chain(Layers(first), 'it does not start with an unlabelled format');
+        end
+
+        % follow the chain to the next format layer
+        chain = first;
+        while numel(chain) == 1 || ~isFormat(chain(end))
+            next = dst(src == layerNames(chain(end)));
+            if numel(next) ~= 1 || nnz(dst == next) ~= 1
+                refuse_chain(Layers(first), 'it branches or does not end in a format layer');
+            end
+            chain(end+1) = find(layerNames == next, 1); %#ok<AGROW>
+        end
+        if ~strcmp(Layers(chain(end)).DataFormat, 'CB')
+            refuse_chain(Layers(first), 'its result is not a flat vector ("CB")');
+        end
+
+        body = chain(2:end-1);
+        isPermute = arrayfun(@(k) isa(Layers(k), 'nnet.cnn.layer.PermuteLayer'), body);
+        isReshape = arrayfun(@(k) isa(Layers(k), 'nnet.cnn.layer.ReshapeLayer'), body);
+        if ~all(isPermute | isReshape)
+            refuse_chain(Layers(first), 'it contains other layers than permute and reshape');
+        end
+        if strcmp(labels, 'UU') && ~any(isPermute)
+            role(chain) = "identity";
+        elseif strcmp(labels, 'UUUU') && find(isPermute) == 1 ...
+                && isequal(double(Layers(body(1)).DimensionOrder(:)'), [2 1 3 4])
+            role(chain) = "identity";
+            role(body(1)) = "flatten";
+        else
+            refuse_chain(Layers(first), 'its element order is not known');
+        end
+
+        if any(isReshape)
+            after = dst(src == layerNames(chain(end)));
+            after = Layers(ismember(layerNames, after));
+            if ~is_flat_target(Layers(body(find(isReshape, 1, 'last'))), nnz(isReshape), after)
+                refuse_chain(Layers(first), 'its result could have a batch size other than one');
+            end
+        elseif any(isPermute)
+            refuse_chain(Layers(first), 'it has no reshape layer');
+        end
+    end
+end
+
+% True if the last reshape of a chain puts all elements in one column. The
+% importer writes this in three ways; the column length is [] or fixed.
+function tf = is_flat_target(L, numReshapes, after)
+    sz = L.OutputSize;
+    if ~iscell(sz)
+        sz = num2cell(sz);
+        if isempty(sz), sz = {[]}; end
+    end
+    if isnumeric(L.OperationDimension)
+        % {[]} over all dimensions but the batch of an image
+        tf = numReshapes == 1 && isequal(double(L.OperationDimension(:)'), 1:3) ...
+            && isscalar(sz) && isempty(sz{1});
+    elseif ~strcmp(L.OperationDimension, 'all') || numel(sz) ~= 2
+        tf = false;
+    elseif isempty(sz{1})
+        tf = isequal(double(sz{2}), 1);             % {[], 1}
+    else
+        % {N, []} or {N, 1}: flat only if the data has N elements. Fully
+        % connected layers with N inputs refuse any other number.
+        tf = (isempty(sz{2}) || isequal(double(sz{2}), 1)) && ~isempty(after) && ...
+            all(arrayfun(@(l) isa(l, 'nnet.cnn.layer.FullyConnectedLayer') ...
+                && isequal(double(l.InputSize), double(sz{1})), after));
+    end
+end
+
+function refuse_chain(L, reason)
+    error('matlab2nnv:unsupportedReshapeChain', ...
+        ['The ONNX Flatten/Reshape that starts at layer ''%s'' is not supported: %s. ' ...
+         'Ignoring it could change the element order.'], L.Name, reason);
 end
 
 

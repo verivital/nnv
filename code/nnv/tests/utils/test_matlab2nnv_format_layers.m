@@ -6,7 +6,7 @@ function tests = test_matlab2nnv_format_layers
 %   permute layer sets the element order, so the chain must become the matching
 %   NNV flatten, and a chain that is not understood must be refused.
 %
-%   The tests with ONNX files run in every release. The tests that build the
+%   The tests with ONNX files need R2026a or later. The tests that build the
 %   chains by hand need formatLayer (R2026b) and are skipped in older releases.
 %
 %   To run: results = runtests('test_matlab2nnv_format_layers')
@@ -22,7 +22,7 @@ function setupOnce(tc)
     tc.applyFixture(CurrentFolderFixture(d.Folder));   % the importer writes +packages to pwd
 end
 
-% ---------- ONNX files with outputs from onnxruntime (all releases) ----------
+% ---------- ONNX files with outputs from onnxruntime ----------
 
 function test_onnx_conv_flatten_fc(tc)
     % (1,2,7,5) image -> Conv -> Relu -> Flatten -> Gemm
@@ -152,6 +152,8 @@ function net = image_chain(chain, init)
 end
 
 function [net, nn] = check_onnx(tc, name, fmt)
+    % older importers make custom layers of these files, which matlab2nnv does not support
+    assumeFalse(tc, isMATLABReleaseOlderThan("R2026a"), 'needs R2026a or later');
     d = fullfile(fileparts(mfilename('fullpath')), 'onnx_flatten');
     ref = jsondecode(fileread(fullfile(d, [name '.json'])));   % row-major input and output
     try

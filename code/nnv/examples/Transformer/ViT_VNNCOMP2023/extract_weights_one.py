@@ -1,7 +1,8 @@
 """Dispatch-time single-ONNX -> weights-only .mat extractor for the VNN-COMP 2023 ViT.
 
-Same parsing contract as extract_weights.py (initializer-by-name + weight-bearing
-MatMul-by-graph-order + BatchNorm-fold to per-channel scale/shift), reduced to ONE
+Same parsing contract as extract_weights.py (initializer-by-name + BatchNorm-fold to
+per-channel scale/shift), except that a MatMul weight is found through the bias that is
+added to its result, not through the order of the nodes. Reduced to ONE
 onnx in / ONE .mat out with NO images, NO labels, NO onnxruntime oracle: the vnnlib
 supplies the verification box at dispatch, so the bundle only needs the weights +
 architecture scalars that ViTReach.load / ViTCrown.toOps consume.
@@ -28,23 +29,37 @@ from scipy.io import savemat
 # describing and a raw-[0,1] box can also be normalised MATLAB-side if needed).
 MEAN = np.array([0.4914, 0.4822, 0.4465], dtype=np.float64)
 STD = np.array([0.2023, 0.1994, 0.2010], dtype=np.float64)
-BN_EPS = 1e-5
 
 
 def arr(init):
     return numpy_helper.to_array(init).astype(np.float64)
 
 
-def bn_affine(inits, prefix):
+def bn_affine(nodes, inits, prefix):
     """Fold a BatchNorm (weight/bias/running_mean/running_var) to per-channel
-    (scale, shift) so y = scale*x + shift -- an exact affine map in eval mode."""
+    (scale, shift) so y = scale*x + shift -- an exact affine map in eval mode.
+    Epsilon is the one of the node (1e-5 is the default of ONNX)."""
+    node, = [n for n in nodes
+             if n.op_type == "BatchNormalization" and prefix + ".weight" in n.input]
+    eps = next((a.f for a in node.attribute if a.name == "epsilon"), 1e-5)
     w = arr(inits[prefix + ".weight"])
     b = arr(inits[prefix + ".bias"])
     rm = arr(inits[prefix + ".running_mean"])
     rv = arr(inits[prefix + ".running_var"])
-    scale = w / np.sqrt(rv + BN_EPS)
+    scale = w / np.sqrt(rv + eps)
     shift = b - scale * rm
     return scale, shift
+
+
+def dense(nodes, inits, bias):
+    """(weight, bias) of the MatMul whose result the given bias is added to. The order
+    of the nodes says nothing: Q and K may come in either order. Raises if the graph
+    looks different, so that no bundle is written."""
+    add, = [n for n in nodes if n.op_type == "Add" and bias in n.input]
+    mm, = [n for n in nodes if set(n.output) & set(add.input)]
+    if mm.op_type != "MatMul" or mm.input[0] in inits or mm.input[1] not in inits:
+        raise ValueError(f"{bias} is not added to a product with a weight matrix")
+    return arr(inits[mm.input[1]]), arr(inits[bias])      # (in, out), (out,)
 
 
 def extract_one(onnx_path, mean=MEAN, std=STD):
@@ -52,6 +67,7 @@ def extract_one(onnx_path, mean=MEAN, std=STD):
     with open(onnx_path, "rb") as f:
         source = f.read()
     proto = onnx.load_model_from_string(source)
+    nodes = proto.graph.node
     inits = {i.name: i for i in proto.graph.initializer}
 
     # architecture scalars, inferred from the initializers (no config dict)
@@ -79,36 +95,30 @@ def extract_one(onnx_path, mean=MEAN, std=STD):
         "pos": pos,                                        # (N,E)
     }
 
-    # weight-bearing MatMuls in graph order: per block Q,K,V,out,ff.l0,ff.l3.
-    # (QK^T and A*V have activation inputs on both sides -> no initializer ->
-    # excluded.) ONNX MatMul weight is (in,out); stored ONNX-native (ViTReach
-    # does Xt*Mw, so no transpose).
-    matmul_nodes = [n for n in proto.graph.node
-                    if n.op_type == "MatMul" and any(inp in inits for inp in n.input)]
-    if len(matmul_nodes) != 6 * depth:
-        raise ValueError(f"expected {6*depth} weight-matmuls, got {len(matmul_nodes)}")
-
-    def mm_w(idx):
-        node = matmul_nodes[idx]
-        wname = next(n for n in node.input if n in inits)
-        return arr(inits[wname])                          # (in, out)
+    # weight-bearing MatMuls: per block Q,K,V,out,ff.l0,ff.l3. (QK^T and A*V have
+    # activation inputs on both sides.) ONNX MatMul weight is (in,out); stored
+    # ONNX-native (ViTReach does Xt*Mw, so no transpose).
+    n_mm = sum(n.op_type == "MatMul" and any(x in inits for x in n.input) for n in nodes)
+    if n_mm != 6 * depth:
+        raise ValueError(f"expected {6*depth} weight-matmuls, got {n_mm}")
 
     blocks = []
     for i in range(depth):
         blk = {}
-        blk["bn1_scale"], blk["bn1_shift"] = bn_affine(inits, f"1.{i}.0.fn.0.norm")
-        blk["Mq"], blk["bq"] = mm_w(i*6+0), arr(inits[f"1.{i}.0.fn.1.query.bias"])
-        blk["Mk"], blk["bk"] = mm_w(i*6+1), arr(inits[f"1.{i}.0.fn.1.key.bias"])
-        blk["Mv"], blk["bv"] = mm_w(i*6+2), arr(inits[f"1.{i}.0.fn.1.value.bias"])
-        blk["Mo"], blk["bo"] = mm_w(i*6+3), arr(inits[f"1.{i}.0.fn.1.out.bias"])
-        blk["bn2_scale"], blk["bn2_shift"] = bn_affine(inits, f"1.{i}.1.fn.0.norm")
-        blk["ff1_W"], blk["ff1_b"] = mm_w(i*6+4), arr(inits[f"1.{i}.1.fn.1.0.bias"])
-        blk["ff2_W"], blk["ff2_b"] = mm_w(i*6+5), arr(inits[f"1.{i}.1.fn.1.3.bias"])
+        att, ff = f"1.{i}.0.fn", f"1.{i}.1.fn"
+        blk["bn1_scale"], blk["bn1_shift"] = bn_affine(nodes, inits, att + ".0.norm")
+        blk["Mq"], blk["bq"] = dense(nodes, inits, att + ".1.query.bias")
+        blk["Mk"], blk["bk"] = dense(nodes, inits, att + ".1.key.bias")
+        blk["Mv"], blk["bv"] = dense(nodes, inits, att + ".1.value.bias")
+        blk["Mo"], blk["bo"] = dense(nodes, inits, att + ".1.out.bias")
+        blk["bn2_scale"], blk["bn2_shift"] = bn_affine(nodes, inits, ff + ".0.norm")
+        blk["ff1_W"], blk["ff1_b"] = dense(nodes, inits, ff + ".1.0.bias")
+        blk["ff2_W"], blk["ff2_b"] = dense(nodes, inits, ff + ".1.3.bias")
         blocks.append(blk)
     out["blocks"] = blocks
 
     # head: BN (folded) + linear. head_W is (10,E) = torch (out,in), used directly.
-    out["head_bn_scale"], out["head_bn_shift"] = bn_affine(inits, "2.1")
+    out["head_bn_scale"], out["head_bn_shift"] = bn_affine(nodes, inits, "2.1")
     out["head_W"] = arr(inits["2.2.weight"])              # (10,E)
     out["head_b"] = arr(inits["2.2.bias"])                # (10,)
     return out

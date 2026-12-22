@@ -57,7 +57,7 @@ function test_flatten_with_batch_fixed_to_one(tc)
 end
 
 function test_flatten_with_fixed_length(tc)
-    % ONNX Reshape to [-1 24]: the next layer confirms the length
+    % ONNX Reshape to [-1 24] on 24 elements
     net = chain_net(tc, {24, []});
     nn = matlab2nnv(net);
     verify_faithful(tc, net, nn, [4 3 2]);
@@ -118,6 +118,18 @@ function test_reshape_that_splits_the_batch_is_refused(tc)
         reshapeLayer(12, [], 'Name', 'r')
         formatLayer('CB', 'Name', 'f2')
         reluLayer('Name', 'relu')]);
+    verifyError(tc, @() matlab2nnv(net), 'matlab2nnv:unsupportedReshapeChain');
+    % a fully connected layer with 12 inputs accepts both samples
+    net = chain_net(tc, {12, []});
+    verifyEqual(tc, net.Layers(end).InputSize, 12);
+    verifyError(tc, @() matlab2nnv(net), 'matlab2nnv:unsupportedReshapeChain');
+end
+
+function test_fixed_length_without_an_initialized_network_is_refused(tc)
+    % the number of elements that reach the chain is not known
+    assume_format_layer(tc);
+    net = image_chain([formatLayer('UUUU', 'Name', 'f1'); permuteLayer([2 1 3 4], 'Name', 'p')
+        reshapeLayer(24, [], 'Name', 'r'); formatLayer('CB', 'Name', 'f2')], false);
     verifyError(tc, @() matlab2nnv(net), 'matlab2nnv:unsupportedReshapeChain');
 end
 

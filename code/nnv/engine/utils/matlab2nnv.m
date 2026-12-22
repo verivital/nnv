@@ -23,7 +23,7 @@ nnvLayers = cell(n,1);
 names = strings(n,1);
 
 % R2026b imports an ONNX Flatten/Reshape as a chain of built-in layers
-chainRole = classify_reshape_chains(Layers, conns);
+chainRole = classify_reshape_chains(Mnetwork, Layers, conns);
 
 % Parse network layer-by-layer
 for i=1:n
@@ -454,7 +454,7 @@ end
 % second form), "identity" (every other layer of a chain) or "" (not in a chain).
 % SOUNDNESS: any other chain or format layer is refused. A wrong element order
 % would silently verify a different network.
-function role = classify_reshape_chains(Layers, conns)
+function role = classify_reshape_chains(net, Layers, conns)
     role = strings(numel(Layers), 1);
     isFormat = arrayfun(@(l) isa(l, 'nnet.cnn.layer.FormatLayer'), Layers);
     if ~any(isFormat)
@@ -503,9 +503,8 @@ function role = classify_reshape_chains(Layers, conns)
         end
 
         if any(isReshape)
-            after = dst(src == layerNames(chain(end)));
-            after = Layers(ismember(layerNames, after));
-            if ~is_flat_target(Layers(body(find(isReshape, 1, 'last'))), nnz(isReshape), after)
+            count = @() count_elements(net, layerNames(first));
+            if ~is_flat_target(Layers(body(find(isReshape, 1, 'last'))), nnz(isReshape), count)
                 refuse_chain(Layers(first), 'its result could have a batch size other than one');
             end
         elseif any(isPermute)
@@ -515,8 +514,9 @@ function role = classify_reshape_chains(Layers, conns)
 end
 
 % True if the last reshape of a chain puts all elements in one column. The
-% importer writes this in three ways; the column length is [] or fixed.
-function tf = is_flat_target(L, numReshapes, after)
+% importer writes this in three ways; the column length is [] or fixed. COUNT
+% returns the number of elements that enter the chain.
+function tf = is_flat_target(L, numReshapes, count)
     sz = L.OutputSize;
     if ~iscell(sz)
         sz = num2cell(sz);
@@ -531,12 +531,27 @@ function tf = is_flat_target(L, numReshapes, after)
     elseif isempty(sz{1})
         tf = isequal(double(sz{2}), 1);             % {[], 1}
     else
-        % {N, []} or {N, 1}: flat only if the data has N elements. Fully
-        % connected layers with N inputs refuse any other number.
-        tf = (isempty(sz{2}) || isequal(double(sz{2}), 1)) && ~isempty(after) && ...
-            all(arrayfun(@(l) isa(l, 'nnet.cnn.layer.FullyConnectedLayer') ...
-                && isequal(double(l.InputSize), double(sz{1})), after));
+        % {N, []} or {N, 1}: flat only if the data has N elements. With {N, []}
+        % MATLAB makes a batch of any other multiple of N.
+        tf = (isempty(sz{2}) || isequal(double(sz{2}), 1)) && isequal(count(), double(sz{1}));
     end
+end
+
+% Number of elements of the output of layer NAME for one input sample, or NaN if
+% it cannot be found. The network is run up to that layer on a zero input.
+function n = count_elements(net, name)
+    n = NaN;
+    if ~isa(net, 'dlnetwork') || ~net.Initialized || numel(net.InputNames) ~= 1
+        return;
+    end
+    L = net.Layers(strcmp({net.Layers.Name}, net.InputNames{1}));
+    formats = struct('FeatureInputLayer', 'CB', 'ImageInputLayer', 'SSCB', 'Image3DInputLayer', 'SSSCB');
+    type = extractAfter(class(L), 'nnet.cnn.layer.');
+    if ~isscalar(L) || ~isfield(formats, type)
+        return;
+    end
+    x = dlarray(zeros([L.InputSize 1], 'single'), formats.(type));
+    n = numel(predict(net, x, 'Outputs', name));
 end
 
 function refuse_chain(L, reason)

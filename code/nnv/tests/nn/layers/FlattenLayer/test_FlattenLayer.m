@@ -134,8 +134,9 @@ for k = 1:numel(sizes)
 end
 
 %% Test 14: the flattened VolumeStar holds the flattened volume
-% The center and the basis of the set need the order of ONNX too. Every type
-% of ONNX flatten layer is checked: a VolumeStar is a volume, whatever the type.
+% The center and the basis of the set need the order of ONNX too, and the set
+% has to agree with evaluate. A flatten type for images cannot tell a volume
+% with one channel from an image, so reach refuses it.
 types = {'nnet.onnx.layer.Flatten3dInto2dLayer', 'nnet.onnx.layer.FlattenInto2dLayer', 'nnet.onnx.layer.FlattenLayer'};
 for channels = 1:2
     s = [2 3 4 channels];
@@ -144,10 +145,22 @@ for channels = 1:2
     for k = 1:numel(types)
         L = FlattenLayer();
         L.Type = types{k};
-        S = L.reach(VolumeStar(volume - radius, volume + radius), 'approx-star');
-        [lb, ub] = S.getRanges;
+        input = VolumeStar(volume - radius, volume + radius);
+        if channels == 1 && k > 1
+            refused = false;
+            try
+                L.reach(input, 'approx-star');
+            catch err
+                refused = strcmp(err.identifier, 'FlattenLayer:volumeNeedsVolumeType');
+            end
+            assert(refused, '%s accepts a volume with one channel', types{k});
+            continue;
+        end
+        [lb, ub] = L.reach(input, 'approx-star').getRanges;
         want = (1:prod(s))';
         assert(max(abs(lb(:) - 0.99*want)) < 1e-6 && max(abs(ub(:) - 1.01*want)) < 1e-6, ...
             'wrong set for %s with %d channels', types{k}, channels);
+        value = L.evaluate(volume);
+        assert(all(lb(:) <= value(:) & value(:) <= ub(:)), 'the set does not hold evaluate');
     end
 end

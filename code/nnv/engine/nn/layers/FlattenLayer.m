@@ -189,13 +189,16 @@ classdef FlattenLayer < handle
                 N = in_set.height*in_set.width*in_set.depth*in_set.numChannel;
                 n = in_set.numPred;
                 V(:, in_set.numPred + 1) = zeros(N, 1, 'like', in_set.V);        
-                isOnnx = startsWith(obj.Type, 'nnet.onnx.layer.');
+                % The flatten types for images read a volume [H W D] with one
+                % channel as an image [H W C]: another element order.
+                if in_set.numChannel == 1 && in_set.depth > 1 && ...
+                        any(strcmp(obj.Type, {'nnet.onnx.layer.FlattenInto2dLayer', 'nnet.onnx.layer.FlattenLayer'}))
+                    error('FlattenLayer:volumeNeedsVolumeType', ...
+                        ['The type %s flattens images. A volume with one channel ' ...
+                        'needs nnet.onnx.layer.Flatten3dInto2dLayer.'], obj.Type);
+                end
                 for i=1:n+1
-                    if isOnnx
-                        V(:,i) = FlattenLayer.flatten_volume(in_set.V(:,:,:,:,i));
-                    else
-                        V(:,i) = obj.evaluate(in_set.V(:,:,:,:,i));
-                    end
+                    V(:,i) = obj.evaluate(in_set.V(:,:,:,:,i));
                 end
                 outSet = Star(V, in_set.C, in_set.d, in_set.pred_lb, in_set.pred_ub);
             else

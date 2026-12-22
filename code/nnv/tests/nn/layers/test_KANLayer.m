@@ -1,4 +1,4 @@
-%% Tests for KANLayer
+% Tests for KANLayer
 % Evaluation, constructors and all reachability methods. Networks and reference
 % values come from an independent implementation (n2v), see
 % tests/nn/kan/kan_reference.mat.
@@ -87,7 +87,7 @@ assert(all(lo2 <= r.lo + 1e-9) && all(hi2 >= r.hi - 1e-9));
 
 %% Test 10: The number of stars does not depend on the output width
 % All edges leaving an input change piece at the same knots.
-rand('twister', 1); count = zeros(1, 3); width = [1 4 16];
+rng(1); count = zeros(1, 3); width = [1 4 16];
 for i = 1:3
     L = KANLayer(rand(width(i), 2, 5), [grid1; grid1], 1);
     count(i) = numel(L.reach(Star([-0.7; -0.7], [0.7; 0.7]), 'exact-star'));

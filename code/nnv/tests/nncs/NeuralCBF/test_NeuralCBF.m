@@ -1,4 +1,4 @@
-%% Tests for NeuralCBF
+% Tests for NeuralCBF
 % Barriers with known answers.
 %
 % Disc barrier: h = 1 - |x1| - |x2|, a ReLU network, safe inside the diamond.

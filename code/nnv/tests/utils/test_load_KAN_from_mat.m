@@ -1,4 +1,4 @@
-%% Tests for load_KAN_from_mat
+% Tests for load_KAN_from_mat
 
 nets = fullfile(nnvroot, 'code', 'nnv', 'examples', 'NN', 'KAN', 'networks');
 

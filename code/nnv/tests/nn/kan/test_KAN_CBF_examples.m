@@ -1,4 +1,4 @@
-%% The KAN and neural CBF examples run and give the documented verdicts
+% The KAN and neural CBF examples run and give the documented verdicts
 
 examples = fullfile(nnvroot, 'code', 'nnv', 'examples');
 addpath(fullfile(examples, 'NN', 'KAN'), fullfile(examples, 'NNCS', 'NeuralCBF'));

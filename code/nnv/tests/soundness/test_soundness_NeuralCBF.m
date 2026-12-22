@@ -1,8 +1,8 @@
-%% Soundness tests for neural CBF verification
+% Soundness tests for neural CBF verification
 % NNEnclosure must contain sampled values, gradients and directional derivatives,
 % and no verdict of NeuralCBF may contradict dense sampling.
 
-rand('twister', 3); randn('state', 3);
+rng(3);
 
 %% Test 1: Values and gradients of every supported layer
 kinds = {'relu', 'leaky', 'tanh', 'sigmoid', 'silu', 'kan1', 'kan3', 'relu-kan1'};

@@ -1,8 +1,8 @@
-%% Soundness tests for KANLayer
+% Soundness tests for KANLayer
 % Random layers of order 1 to 3, with and without SiLU branch, on inputs inside
 % and outside the spline grid. Every sampled output must lie in the reachable set.
 
-rand('twister', 7); randn('state', 7);
+rng(7);
 cases = {1, false; 1, true; 2, true; 3, false; 3, true};
 boxes = {[-0.4; 0.1], [0.3; 0.8]; [-2.5; 0.7], [-0.6; 2.6]; [1.7; 1.7], [2.4; 1.9]};
 

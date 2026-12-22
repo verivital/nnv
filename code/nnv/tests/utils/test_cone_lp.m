@@ -157,6 +157,21 @@ assert(all(T.MaxDifference(~pooled) < 1e-5));
 assert(all(T.Contained));
 assert(max(T.SpeedUp) > 5);
 
+%% Test 17: a cut made of rounding noise does not cut the star
+% The row 1e-17*x1 <= -1e-18 is noise. The solver ignores it, and so must the cone.
+n = 20; lb = -ones(n, 1); ub = ones(n, 1);
+A = zeros(1, n); A(1) = 1e-17;
+[~, flag] = cone_lp([1 zeros(1, n-1)], A, -1e-18, lb, ub, 'linprog');
+assert(isempty(flag));                           % left to the full LP
+v = cone_lp([eye(n); -eye(n)], A, -1e-18, lb, ub, 'linprog');
+assert(all(isnan(v)));
+
+%% Test 18: an unbounded cone is not reported as infeasible
+% Solvers can answer "infeasible or unbounded" for the part without the other rows.
+n = 20; A = [eye(n); -eye(n)] + [zeros(n, 1) 0.1*ones(n, n-1); zeros(n, n)];
+[~, flag] = cone_lp([1 zeros(1, n-1)], A, ones(2*n, 1), [], [], 'linprog');
+assert(~ismember(flag, {'l-2', 'l-5', 'g3', 'g4', 'g110'}));
+
 %% Functions
 function S = local_net(act, n, layers)
 % Each neuron sees itself and its right neighbour, as in a graph or an image.

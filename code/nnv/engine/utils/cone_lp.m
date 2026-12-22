@@ -69,8 +69,10 @@ for attempt = 1:8
             return;
         end
         if ~ismember(flag, {'l1', 'g5'})
-            % proven infeasible without the other rows, so infeasible with them
-            if ismember(flag, {'l-5', 'g3', 'g4', 'g110'}), exitflag = flag; end
+            % proven infeasible without the other rows, so infeasible with them. With
+            % infinite bounds, the flag can also mean unbounded: use the full LP
+            finite = all(isfinite(s.lb(cols))) && all(isfinite(s.ub(cols)));
+            if finite && ismember(flag, {'l-5', 'g3', 'g4', 'g110'}), exitflag = flag; end
             return;
         end
         x(cols) = xc;
@@ -178,7 +180,7 @@ end
 function s = structure(A, b, lb, ub)
 % Which predicate each row belongs to, and the order to fill predicates in. Kept
 % between calls, since a star is queried many times in a row. Empty if the
-% predicate bounds alone are contradictory.
+% predicate bounds alone are contradictory or not reliable.
 persistent key value
 if ~isempty(key) && isequal(key{1}, A) && isequal(key{2}, b) ...
         && isequal(key{3}, lb) && isequal(key{4}, ub)
@@ -198,6 +200,8 @@ one = find(count == 1);
 if ~isempty(one)
     [i, j, c] = find(S(one, :));
     i = i(:); j = j(:); c = c(:);
+    % dividing a cut by a tiny coefficient magnifies rounding errors: use the full LP
+    if any(abs(c) < 1e-6), return; end
     v = r(one(i))./c;
     hi = min(hi, grouped(j(c > 0), v(c > 0), [n 1], @min, inf));
     lo = max(lo, grouped(j(c < 0), v(c < 0), [n 1], @max, -inf));

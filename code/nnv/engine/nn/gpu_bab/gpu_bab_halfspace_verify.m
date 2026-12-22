@@ -111,7 +111,8 @@ function [verdict, info] = gpu_bab_halfspace_verify(net, lb, ub, prop, opts)
     % is the FP64 soundness slack. 'robust' is a sound UNSAT proof; anything else -> Star.
     spec = struct();
     spec.C = C; spec.g = gAll(:); spec.rowGroups = rows;
-    bopts = struct('precision', precision, 'spec', spec, 'margin', guardTol, 'rootTight', true, ...
+    % sharedSlopes: the search must not depend on whether the importer keeps a bias as its own layer.
+    bopts = struct('precision', precision, 'spec', spec, 'margin', guardTol, 'rootTight', true, 'sharedSlopes', true, ...
                    'maxNodes', i_optget(opts, 'maxNodes', 5000), 'maxFrontier', i_optget(opts, 'maxFrontier', 256), ...
                    'alphaIter', i_optget(opts, 'alphaIter', 20), 'betaIter', i_optget(opts, 'betaIter', 20));
     % env overrides only when finite + in range (str2double of unset/non-numeric is NaN -> keep the

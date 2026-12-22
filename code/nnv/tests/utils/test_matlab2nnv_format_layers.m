@@ -28,6 +28,7 @@ function test_onnx_conv_flatten_fc(tc)
     % (1,2,7,5) image -> Conv -> Relu -> Flatten -> Gemm
     [net, nn] = check_onnx(tc, 'conv_flatten_fc', 'BCSS');
     verify_reach_contains(tc, nn, net.Layers(1).InputSize);
+    verify_gpu_bab_ops(tc, nn, net.Layers(1).InputSize);
 end
 
 function test_onnx_conv_reshape_fc(tc)
@@ -75,6 +76,7 @@ function test_reshape_to_image_and_back_is_identity(tc)
     nn = matlab2nnv(net);
     verifyFalse(tc, any(cellfun(@(l) isa(l, 'FlattenLayer'), nn.Layers)));
     verify_faithful(tc, net, nn, 24);
+    verify_gpu_bab_ops(tc, nn, [24 1]);
 end
 
 function test_unknown_permutation_is_refused(tc)
@@ -184,4 +186,17 @@ function verify_reach_contains(tc, nn, sz)
         verifyGreaterThanOrEqual(tc, y(:), lb(:) - 1e-5);
         verifyLessThanOrEqual(tc, y(:), ub(:) + 1e-5);
     end
+end
+
+function verify_gpu_bab_ops(tc, nn, sz)
+    % the branch-and-bound pre-checks need an op list that equals the network
+    rng(4);
+    x = randn(sz);
+    y = double(nn.evaluate(x));
+    found = false;
+    for order = ["colmajor", "chw_rowmajor", "hwc_rowmajor"]
+        z = gpu_bab_ibp(nn_to_ops(nn, char(order), numel(x)), x(:), x(:), 'double');
+        found = found || max(abs(z(:) - y(:))) < 1e-4 * max(1, max(abs(y(:))));
+    end
+    verifyTrue(tc, found);
 end

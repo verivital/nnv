@@ -93,7 +93,7 @@ for i=1:n
         Li.Type = 'nnet.onnx.layer.FlattenInto2dLayer';
 
     elseif chainRole(i) == "identity"
-        Li = PlaceholderLayer.parse(L);
+        Li = PlaceholderLayer(L.Name, 'Identity');   % proven value-preserving
 
     % SOUNDNESS: a MID-NETWORK softmax must NOT become an identity placeholder
     % (identity is only sound for a FINAL softmax under argmax-on-logits specs).

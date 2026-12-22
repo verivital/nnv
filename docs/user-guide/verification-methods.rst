@@ -322,3 +322,14 @@ a reachable set:
 
 A new output lies in ``R`` with probability at least ``cert.coverage``, with
 confidence ``cert.confidence``.
+
+The **scenario approach** certifies the smallest box around all samples without
+holding any of them out. It gives a tight set from a limited number of
+evaluations:
+
+.. code-block:: matlab
+
+   [R, cert] = reach_scenario(net, X, struct('numSamples', 4000));
+   disp(cert.message)
+
+``verify_scenario`` takes the arguments of ``verify_clopper_pearson``.

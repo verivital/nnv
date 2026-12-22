@@ -71,6 +71,18 @@ For a reachable set, the property is "the output leaves the candidate set", wher
 
 The guarantee needs independent draws, a property chosen before sampling, and an outcome that depends on its own draw alone. It speaks about the sampling distribution, not the worst case. The method follows Wooding and Johnson, "Roger? Probabilistic Certificates for Safety-Critical ATC Speech Recognition", TMLR 2026.
 
+## Scenario Approach
+
+The scenario approach bounds the risk of a decision made from random samples, such as the smallest box around the sampled outputs. The *risk* $V$ is the probability that a new sample contradicts the decision (a new output falls outside the box). The *complexity* $k$ is the size of the smallest group of samples that leads to the same decision. For $k < N$ let $t$ be the only root in $(0, 1)$ of
+
+$$\frac{\beta}{N} \sum_{i=k}^{N-1} \binom{i}{k} t^{i-k} = \binom{N}{k} t^{N-k}$$
+
+and set $\overline{\varepsilon}(k, N, \beta) = 1 - t$. Then $\Pr[V > \overline{\varepsilon}(k, N, \beta)] \leq \beta$ for every network and input distribution. An overestimate of $k$ still gives a valid bound.
+
+`reach_scenario` returns the smallest box around all $N$ outputs. It rests only on the samples that touch its faces, at most two per output, so no draws are held out for certification. `verify_scenario` certifies a property around one input region, where $k$ is the number of violating draws. A property fixed before sampling has a binomial count, and the Clopper-Pearson bound is then slightly tighter ($1.37\%$ instead of $1.65\%$ for no violation in 1000 draws at $\beta = 10^{-6}$).
+
+The bound is from Garatti and Campi, "Non-convex scenario optimization", Mathematical Programming 209, 2025.
+
 ## Scaling to Semantic Segmentation Networks
 
 ### The High-Dimensionality Challenge

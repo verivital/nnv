@@ -110,5 +110,11 @@ Probabilistic Verification
      - Bound the probability that a random input violates a property
    * - ``[R, cert] = reach_clopper_pearson(net, inputs, options)``
      - Probabilistic reachable set with a Clopper-Pearson certificate
+   * - ``cert = verify_scenario(net, inputs, unsafe, options)``
+     - Property certificate with the scenario bound
+   * - ``[R, cert] = reach_scenario(net, inputs, options)``
+     - Smallest box around all samples, certified by the scenario approach
+   * - ``p = scenario_upper(k, n, beta)``
+     - Scenario bound for complexity ``k`` and ``n`` samples
    * - ``p = clopper_pearson_upper(k, n, beta)``
      - Exact upper confidence limit for ``k`` violations in ``n`` draws

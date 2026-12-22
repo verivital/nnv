@@ -16,9 +16,13 @@ Usage (dispatch):
        [--mean R G B] [--std R G B]   # CIFAR-10 defaults baked in
 
 depth and patch are read straight from the initializers (no config dict needed),
-so the SAME script handles pgd_2_3_16, ibp_3_3_8, or any ViT_BN-shaped export.
+so the SAME script handles pgd_2_3_16 and ibp_3_3_8. A graph that computes anything else
+from its weights is refused (see KNOWN).
 """
 import argparse
+import hashlib
+from decimal import Decimal, localcontext
+
 import numpy as np
 import onnx
 from onnx import numpy_helper
@@ -30,9 +34,58 @@ from scipy.io import savemat
 MEAN = np.array([0.4914, 0.4822, 0.4465], dtype=np.float64)
 STD = np.array([0.2023, 0.1994, 0.2010], dtype=np.float64)
 
+# ViTCrown.toOps builds the network from the weights alone: heads, scaling, axes,
+# epsilon and so on are assumed. These are the graphs it was checked against. A new one
+# may be added after its outputs were compared with ViTCrown.evalOps.
+KNOWN = {
+    "3c5d34e41b2b1f779be10c382084ff68dfa2cd0ff38308fbbec3282bb6458716": "ibp_3_3_8",
+    "69d6e5d1cfaa86086c4c6d4c212d9e3db9ebfe5cdbf0ba098719c8bc3df89327": "pgd_2_3_16",
+}
+
 
 def arr(init):
     return numpy_helper.to_array(init).astype(np.float64)
+
+
+def fingerprint(proto):
+    """Hash of what the graph computes, except for the values of its weights: operators,
+    attributes, constants, wiring, shapes and the names of the parameters. It is taken
+    from the output backwards, so the order of the nodes and the names of intermediate
+    results do not matter."""
+    def digest(*parts):
+        h = hashlib.sha256()
+        for p in parts:
+            p = p if isinstance(p, bytes) else repr(p).encode()
+            h.update(len(p).to_bytes(8, "big") + p)
+        return h.digest()
+
+    def attribute(a):
+        if a.type == onnx.AttributeProto.TENSOR:
+            t = numpy_helper.to_array(a.t)
+            return digest(a.name, a.type, t.dtype.str, t.shape, t.tobytes())
+        if a.type in (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS):
+            raise ValueError("graph with subgraphs")
+        return digest(a.name, a.type, a.f, a.i, a.s, list(a.floats), list(a.ints), list(a.strings))
+
+    g = proto.graph
+    if len(g.output) != 1 or len(g.sparse_initializer) or len(proto.functions):
+        raise ValueError("graph of another form")
+    known = {"": digest("no input")}
+    for v in g.input:
+        t = v.type.tensor_type
+        known[v.name] = digest("input", t.elem_type, [d.dim_value for d in t.shape.dim])
+    for i in g.initializer:
+        # the exporter numbers the matrices of a MatMul, e.g. onnx::MatMul_293
+        name = "matrix" if i.name.startswith("onnx::MatMul_") else i.name
+        value = b"" if i.data_type == onnx.TensorProto.FLOAT else numpy_helper.to_array(i).tobytes()
+        known[i.name] = digest("weight", name, i.data_type, list(i.dims), value)
+    for n in g.node:                                      # in topological order
+        d = digest(n.op_type, n.domain, sorted(attribute(a) for a in n.attribute),
+                   [known[x] for x in n.input], len(n.output))
+        for k, o in enumerate(n.output):
+            known[o] = digest(d, k)
+    opsets = sorted((o.domain, o.version) for o in proto.opset_import)
+    return digest(opsets, known[g.output[0].name]).hex()
 
 
 def bn_affine(nodes, inits, prefix):
@@ -42,12 +95,15 @@ def bn_affine(nodes, inits, prefix):
     node, = [n for n in nodes
              if n.op_type == "BatchNormalization" and prefix + ".weight" in n.input]
     eps = next((a.f for a in node.attribute if a.name == "epsilon"), 1e-5)
-    w = arr(inits[prefix + ".weight"])
-    b = arr(inits[prefix + ".bias"])
-    rm = arr(inits[prefix + ".running_mean"])
-    rv = arr(inits[prefix + ".running_var"])
-    scale = w / np.sqrt(rv + eps)
-    shift = b - scale * rm
+    w, b, rm, rv = ([Decimal(float(x)) for x in arr(inits[f"{prefix}.{k}"])]
+                    for k in ("weight", "bias", "running_mean", "running_var"))
+    # b and scale*rm may cancel, so the shift is computed with many digits and rounded
+    # once. The bounds allow for errors relative to the numbers in the bundle only.
+    with localcontext() as ctx:
+        ctx.prec = 400
+        scale = [wi / (v + Decimal(eps)).sqrt() for wi, v in zip(w, rv)]
+        shift = [float(bi - si * m) for bi, si, m in zip(b, scale, rm)]
+    scale, shift = np.array([float(x) for x in scale]), np.array(shift)
     return scale, shift
 
 
@@ -67,6 +123,8 @@ def extract_one(onnx_path, mean=MEAN, std=STD):
     with open(onnx_path, "rb") as f:
         source = f.read()
     proto = onnx.load_model_from_string(source)
+    if fingerprint(proto) not in KNOWN:
+        raise ValueError("not one of the known graphs: " + ", ".join(KNOWN.values()))
     nodes = proto.graph.node
     inits = {i.name: i for i in proto.graph.initializer}
 

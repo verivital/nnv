@@ -636,10 +636,10 @@ classdef GraphStar < handle
                     error('Invalid number of input arguments');
             end
 
-            if isempty(obj.C) || isempty(obj.d)
+            shape = [obj.numNodes, obj.numFeatures];
+            if prod(shape) > 0 && (isempty(obj.C) || isempty(obj.d))
                 error('The GraphStar is empty');
             end
-            shape = [obj.numNodes, obj.numFeatures];
             F = reshape(obj.V, prod(shape), obj.numPred + 1);
             v = lp_mins([F(:, 2:end); -F(:, 2:end)], obj.C, obj.d, obj.pred_lb, obj.pred_ub, lp_solver);
             c = double(F(:, 1)); n = numel(c);

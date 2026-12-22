@@ -140,7 +140,13 @@ assert(max(abs(v + abs(W)*ones(40, 1))) < 1e-12);
 [v1, flag] = cone_lp(W(1, :), B.C, B.d, B.predicate_lb, B.predicate_ub, 'no solver');
 assert(abs(v1 - v(1)) < 1e-12 && strcmp(flag, 'l1'));
 
-%% Test 15: the benchmark, with the same bounds on every network
+%% Test 15: a set without elements has empty ranges
+% LstmLayer starts from ImageStar(), a placeholder without pixels.
+I = ImageStar();
+[lo, hi] = I.getRanges();
+assert(isempty(lo) && isempty(hi) && I.isEmptySet());
+
+%% Test 16: the benchmark, with the same bounds on every network
 % Max pooling compares pixels with a feasibility LP. Pixels that ReLU sets to zero
 % tie, the solver's tolerance decides, and either answer is sound but gives another
 % relaxation. The bounds of that network are only compared with samples.

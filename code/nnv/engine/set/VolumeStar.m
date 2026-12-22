@@ -773,10 +773,10 @@ classdef VolumeStar < handle
                     error('Invalid number of input arguments');
             end
             
-            if isempty(obj.C) || isempty(obj.d)
+            shape = [obj.height, obj.width, obj.depth, obj.numChannel];
+            if prod(shape) > 0 && (isempty(obj.C) || isempty(obj.d))
                 error('The VolumeStar is empty');
             end
-            shape = [obj.height, obj.width, obj.depth, obj.numChannel];
             F = reshape(obj.V, prod(shape), obj.numPred + 1);
             v = lp_mins([F(:, 2:end); -F(:, 2:end)], obj.C, obj.d, obj.pred_lb, obj.pred_ub, lp_solver);
             c = double(F(:, 1)); n = numel(c);

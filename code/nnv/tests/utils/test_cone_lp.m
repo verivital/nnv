@@ -132,7 +132,15 @@ catch
 end
 assert(failed);
 
-%% Test 14: the benchmark, with the same bounds on every network
+%% Test 14: the minimum over a box needs no solver
+B = Star(-rand(40, 1), rand(40, 1));
+W = randn(60, 40);
+v = cone_lp(W, B.C, B.d, B.predicate_lb, B.predicate_ub, 'no solver');
+assert(max(abs(v + abs(W)*ones(40, 1))) < 1e-12);
+[v1, flag] = cone_lp(W(1, :), B.C, B.d, B.predicate_lb, B.predicate_ub, 'no solver');
+assert(abs(v1 - v(1)) < 1e-12 && strcmp(flag, 'l1'));
+
+%% Test 15: the benchmark, with the same bounds on every network
 % Max pooling compares pixels with a feasibility LP. Pixels that ReLU sets to zero
 % tie, the solver's tolerance decides, and either answer is sound but gives another
 % relaxation. The bounds of that network are only compared with samples.

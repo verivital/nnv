@@ -19,7 +19,8 @@ function [fval, exitflag, nCone] = cone_lp(f, A, b, lb, ub, lp_solver)
 %   the cone and the LP is solved again.
 %
 %   exitflag is empty when the cone covers more than half of the predicates, or
-%   when the full LP is needed for another reason. nCone is the size of the cone.
+%   when the full LP is needed for another reason. nCone is the size of the cone. A
+%   star without rows is a box, and its minimum is computed directly.
 %
 %   fval = cone_lp(F, A, b, lb, ub, lp_solver) minimises F(i, :)*x for every row i.
 %   The cones are put side by side in a few large, sparse LPs, which saves the
@@ -49,7 +50,7 @@ for attempt = 1:8
         front = next(~cone(next));
     end
     nCone = nnz(cone);
-    if nCone > n/2, return; end
+    if nCone > n/2 && ~isempty(s.A), return; end
 
     cols = find(cone);
     rows = find(cone(s.owner));
@@ -98,7 +99,7 @@ while true                                   % close all cones at once
     cone = next;
 end
 size_ = full(sum(cone, 1));
-todo = find(size_ > 0 & size_ <= n/2);
+todo = find(size_ > 0 & (size_ <= n/2 | isempty(s.A)));
 while ~isempty(todo)
     % as many cones as fit into one LP
     fit = cumsum(size_(todo)) <= 4000 & (1:numel(todo))*n <= 2e7;
@@ -201,10 +202,15 @@ if ~isempty(one)
     hi = min(hi, grouped(j(c > 0), v(c > 0), [n 1], @min, inf));
     lo = max(lo, grouped(j(c < 0), v(c < 0), [n 1], @max, -inf));
 end
-if any(lo > hi) || ~any(count > 1), return; end
+if any(lo > hi), return; end
 
 s.lb = lo; s.ub = hi;
 keep = count > 1;
+if ~any(keep)                                % a box, such as the input set
+    s.A = sparse(0, n); s.b = zeros(0, 1); s.coef = s.b; s.owner = s.b;
+    s.parents = sparse(n, n) > 0; s.level = {(1:n)'}; s.levelRows = {s.b};
+    value = s; return;
+end
 s.A = S(keep, :); s.b = r(keep);
 m = size(s.A, 1);
 [i, j, c] = find(s.A);

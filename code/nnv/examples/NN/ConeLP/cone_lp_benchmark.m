@@ -39,7 +39,8 @@ for i = 1:size(cases, 1)
     setenv('NNV_CONE_LP', '0');
     t = tic; a = cases{i, 2}(); slow = toc(t);
     setenv('NNV_CONE_LP', '');
-    t = tic; [b, y] = cases{i, 2}(); fast = toc(t);
+    t = tic; [b, sampled] = cases{i, 2}(); fast = toc(t);
+    y = sampled();                      % outputs of the network, not timed
     gap = max(abs(a - b));
     m = numel(a)/2; tol = 1e-6;
     in = isempty(y) || all(y >= max(a(1:m), b(1:m)) - tol & y <= min(a(m+1:end), b(m+1:end)) + tol, 'all');
@@ -71,12 +72,12 @@ function [b, y] = graph_bounds(net, N, F)
     eps = 0.05*ones(N, F);
     out = net.reach(GraphStar(weights([N F], 0), -eps, eps), struct('reachMethod', 'approx-star'));
     [lb, ub] = out.getRanges();
-    b = [lb(:); ub(:)]; y = [];
+    b = [lb(:); ub(:)]; y = @() [];
 end
 
 function [b, y] = power_flow(bus_system)
     r = run_pf_verification(bus_system, 'GINE', 0.01, struct('verbose', false));
-    b = double([r.lb(:); r.ub(:)]); y = [];
+    b = double([r.lb(:); r.ub(:)]); y = @() [];
 end
 
 function [b, y] = cnn(n, pool)
@@ -112,7 +113,11 @@ function [b, y] = network_bounds(net, input, x)
     if isa(out, 'ImageStar'), out = out.toStar(); end
     ids = 1:out.dim;
     b = [out.getMins(ids, 'single', [], 'linprog'); out.getMaxs(ids, 'single', [], 'linprog')];
-    y = zeros(out.dim, 200);
+    y = @() samples(net, x);
+end
+
+function y = samples(net, x)
+    y = zeros(numel(net.evaluate(x)), 200);
     for i = 1:200
         z = net.evaluate(x + 0.1*rand(size(x)) - 0.05);
         y(:, i) = z(:);

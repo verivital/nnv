@@ -64,6 +64,25 @@ for k = 1:numel(kinds)
     end
 end
 
+%% Test 4: Linear bounds of every supported layer
+kinds = {'relu', 'leaky', 'tanh', 'sigmoid', 'silu', 'kan1', 'kan3', 'relu-kan1'};
+Q = [1 0; -1 0; 0 1; 0 -1; 0.5 1];
+for k = 1:numel(kinds)
+    E = NNEnclosure(randomNet(kinds{k}));
+    for width = [0 0.02 0.3 1.5]
+        lb = 2 * rand(2, 1) - 1.5; ub = lb + width; c = 0.5 * (lb + ub);
+        v = randn(2, 1);
+        [p, q] = E.linearBounds(lb, ub, v, Q);
+        X = [lb + rand(2, 200) .* (ub - lb), lb, ub];
+        [y, J] = E.valueAndJacobian(X);
+        for i = 1:size(X, 2)
+            t = Q(:, 1) * y(i) + Q(:, 2) * (J(1, :, i) * v);
+            assert(all(t >= p * (X(:, i) - c) + q - 1e-10), ...
+                '%s: linear bound is unsound', kinds{k});
+        end
+    end
+end
+
 function net = randomNet(kind)
     in = FullyConnectedLayer(randn(4, 2), randn(4, 1));
     out = FullyConnectedLayer(randn(1, 4), randn(1, 1));

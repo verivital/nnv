@@ -1,0 +1,116 @@
+% Tests for the linear bounds of NeuralCBF: one linear function of the state
+% bounds the barrier, its derivative along the flow, or a sum of both.
+
+rng(0);
+dense = @(q, p) FullyConnectedLayer(randn(q, p), randn(q, 1));
+nets = {NN({dense(6, 2), TanhLayer('a'), dense(5, 6), TanhLayer('b'), dense(1, 5)}), ...
+        NN({dense(6, 2), SiLULayer(), dense(5, 6), SigmoidLayer('b'), dense(1, 5)}), ...
+        NN({dense(6, 2), ReluLayer('a'), dense(5, 6), ReluLayer('b'), dense(1, 5)})};
+folder = fullfile(nnvroot, 'code', 'nnv', 'examples', 'NN', 'KAN', 'networks');
+kans = {'pendulum_barrier_cubic.mat', 'pendulum_barrier_pwl.mat'};
+Q = [1 0; -1 0; 0 1; 0 -1; 0.7 1];
+
+%% Test 1: the lines hold at sampled states, for smooth and ReLU networks
+for i = 1:numel(nets)
+    checkLines(nets{i}, Q, 1);
+end
+
+%% Test 2: the lines hold at sampled states, for KANs
+for i = 1:numel(kans)
+    checkLines(load_KAN_from_mat(fullfile(folder, kans{i}), true), Q, 0.4);
+end
+
+%% Test 3: the error is quadratic in the box
+E = NNEnclosure(nets{1}); v = [1; -0.5]; gap = [0 0]; r = [0.02 0.01];
+for k = 1:2
+    for t = 1:10
+        c = 2*rand(2, 1) - 1;
+        [~, q] = E.linearBounds(c - r(k), c + r(k), v, [0 1]);
+        [~, J] = E.valueAndJacobian(c);
+        gap(k) = gap(k) + J*v - q;
+    end
+    rng(1);
+end
+rng(1);
+assert(gap(2) > 0 && gap(2) < gap(1)/2);
+
+%% Test 4: interval derivatives of the dynamics
+fs = {@(x) [x(1)*x(2) - x(2)^3; 9.8*sin(x(1)) + x(2)], ...
+      @(x) [cos(x(1))*exp(-x(2)); x(1)/(3 + x(2)^2)], ...
+      @(x) [1 2; -0.5 1]*[x(2); tanh(x(1))] - x, ...
+      @(x) [sqrt(4 + x(1)); 2*x(2) - (-x(1))]};
+for i = 1:numel(fs)
+    for t = 1:20
+        c = 2*rand(2, 1) - 1; r = 0.2*rand(2, 1);
+        y = fs{i}(DualInterval.variable(c - r, c + r));
+        for s = 1:10
+            x = c + (2*rand(2, 1) - 1).*r;
+            for j = 1:2
+                e = zeros(2, 1); e(j) = 1e-6;
+                d = (fs{i}(x + e) - fs{i}(x - e))/2e-6;
+                assert(all(d >= y.lo(:, j) - 1e-6) && all(d <= y.hi(:, j) + 1e-6));
+            end
+        end
+    end
+end
+
+%% Test 5: minimum over a box with a linear constraint
+for t = 1:30
+    p = randn(1, 3); g = randn(1, 3); q = randn; k = randn; r = rand(3, 1);
+    m = NeuralCBF.minimumOnBox(p, q, r, g, k);
+    Y = (2*rand(3, 5000) - 1).*r;
+    Y = Y(:, g*Y + k <= 0);
+    assert(isempty(Y) || all(p*Y + q >= m - 1e-9));
+end
+% min y subject to y >= 0.5 on [-1, 1]
+assert(abs(NeuralCBF.minimumOnBox(1, 0, 1, -1, 0.5) - 0.5) < 1e-9);
+assert(NeuralCBF.minimumOnBox(1, 0, 1, -1, 2) == inf);
+
+%% Test 6: same verdict with fewer boxes
+cbf = NeuralCBF(pendulumBarrier(), @(x, u) [x(2); 9.8*sin(x(1)) + u(1)], ...
+    Box([-0.8; -0.8], [0.8; 0.8]));
+cbf.Controller = @(x) -20.0976*x(1) - 7.0849*x(2);
+only = {{'derivative'}};
+a = cbf.verify(struct('conditions', only));
+b = cbf.verify(struct('conditions', only, 'bounds', 'interval'));
+assert(a.result == 1 && b.result == 1);
+assert(a.conditions.derivative.boxes < 0.8*b.conditions.derivative.boxes);
+
+%% Test 7: dynamics without a derivative rule still work
+cbf = NeuralCBF(pendulumBarrier(), @(x, u) [x(2) + 0*abs(x(1)); 9.8*sin(x(1)) + u(1)], ...
+    Box([-0.8; -0.8], [0.8; 0.8]));
+cbf.InputSet = Box(-14, 14);
+r = cbf.verify(struct('conditions', {{'derivative'}}));
+assert(r.result == 1, r.summary);
+
+%% Test 8: unknown bounds are reported
+cbf = NeuralCBF(pendulumBarrier(), @(x) -x, Box([-0.8; -0.8], [0.8; 0.8]));
+failed = false;
+try
+    cbf.verify(struct('bounds', 'exact'));
+catch
+    failed = true;
+end
+assert(failed);
+
+function net = pendulumBarrier()
+    folder = fullfile(nnvroot, 'code', 'nnv', 'examples', 'NNCS', 'NeuralCBF');
+    addpath(folder);
+    net = load_barrier('pendulum_tanh');
+end
+
+function checkLines(net, Q, width)
+    E = NNEnclosure(net);
+    for t = 1:12
+        c = (2*rand(2, 1) - 1)*0.7; r = width*rand(2, 1)*(1 + mod(t, 2)*9)/10;
+        v = randn(2, 1);
+        [p, q] = E.linearBounds(c - r, c + r, v, Q);
+        assert(isequal(size(p), [size(Q, 1) 2]) && numel(q) == size(Q, 1));
+        X = c + r.*[2*rand(2, 40) - 1, [1 1 -1 -1; 1 -1 1 -1]];
+        [h, J] = E.valueAndJacobian(X);
+        for i = 1:size(X, 2)
+            true_ = Q(:, 1)*h(i) + Q(:, 2)*(J(:, :, i)*v);
+            assert(all(p*(X(:, i) - c) + q <= true_ + 1e-9));
+        end
+    end
+end

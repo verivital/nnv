@@ -185,6 +185,7 @@ end
             % Every box is widened by the rounding error of its op, which matters
             % where large values cancel.
             n = numel(ops); cl = cell(n,1); cu = cell(n,1);
+            lb = double(lb); ub = double(ub);           % load_vnnlib gives single
             if nargin < 4, ov = []; end
             for k = 1:n
                 op = ops{k};
@@ -216,8 +217,8 @@ end
                     case 'exp'
                         cl{k} = exp(cl{op.in}); cu{k} = exp(cu{op.in});
                     case 'reciprocal'
-                        lo = max(cl{op.in}, 1e-12);             % T = sum exp > 0 (FP floor)
-                        cl{k} = 1./cu{op.in}; cu{k} = 1./lo;
+                        cl{k} = 1./cu{op.in}; cu{k} = 1./cl{op.in};
+                        cu{k}(~(cl{op.in} > 0)) = Inf;          % not known to be positive
                     case 'eprod'
                         El=cl{op.in(1)}; Eu=cu{op.in(1)}; Rl=cl{op.in(2)}; Ru=cu{op.in(2)};
                         c1=El.*Rl; c2=El.*Ru; c3=Eu.*Rl; c4=Eu.*Ru;
@@ -229,9 +230,17 @@ end
                         cu{k} = cell2mat(arrayfun(@(j) cu{j}, op.in(:),'uni',0));
                     otherwise, error('ViTCrown:forwardIBP','unknown op %s',op.type);
                 end
-                if ~any(strcmp(op.type, {'input','relu','concat'}))
-                    pad = ViTCrown.ROUND*ViTCrown.opSize(op, cl, cu);
-                    cl{k} = cl{k} - pad; cu{k} = cu{k} + pad;
+                switch op.type
+                    case {'input','relu','concat'}              % no rounding
+                    case {'exp','reciprocal'}                   % relative: stays positive
+                        cl{k} = cl{k}*(1 - ViTCrown.ROUND); cu{k} = cu{k}*(1 + ViTCrown.ROUND);
+                    case 'affine'                               % per side, so that a sum of
+                        al = abs(cl{op.in}); au = abs(cu{op.in});   % positive terms stays positive
+                        cl{k} = cl{k} - ViTCrown.ROUND*(ViTCrown.weigh(Wp, al) + ViTCrown.weigh(Wn, au) + abs(op.b));
+                        cu{k} = cu{k} + ViTCrown.ROUND*(ViTCrown.weigh(Wp, au) + ViTCrown.weigh(Wn, al) + abs(op.b));
+                    otherwise
+                        pad = ViTCrown.ROUND*ViTCrown.opSize(op, cl, cu);
+                        cl{k} = cl{k} - pad; cu{k} = cu{k} + pad;
                 end
                 cl{k}(isnan(cl{k})) = -Inf; cu{k}(isnan(cu{k})) = Inf;
                 if ~isempty(ov) && ~isempty(ov{k})         % GenBaB score range split
@@ -252,6 +261,7 @@ end
             % The result is lowered by the rounding errors of the pass, except while
             % alpha is a dlarray (optimizeAlpha evaluates its answer again in double).
             n = numel(ops); S = size(C,1);
+            lb = double(lb); ub = double(ub);           % load_vnnlib gives single
             if nargin < 10 || isempty(startOp), startOp = n; end
             Lam = cell(n,1);                 % Lam{k}: [S x dim(op k)] lower-bound coeff
             Lam{startOp} = C; bL = zeros(S,1);   % spec on startOp's output (n = logits)
@@ -316,8 +326,10 @@ end
                         Lam{op.in} = ViTCrown.addco(Lam{op.in}, Lp.*slo.' + Ln.*sup.');
                         bL = bL + Lp*ilo + Ln*iup;
                     case 'reciprocal'
-                        % 1/x convex on x>0: lower tangent at m, upper chord
-                        l = max(cl{op.in},1e-12); u = max(cu{op.in},1e-12); m = (l+u)/2;
+                        % 1/x convex on x>0: lower tangent at m, upper chord. If x is not
+                        % known to be positive, the bound is lost: opSize and err are Inf.
+                        l = cl{op.in}; u = cu{op.in}; m = (l+u)/2;
+                        lost = ~(l > 0); l(lost) = 1; u(lost) = 1; m(lost) = 1;
                         slo = -1./(m.^2); ilo = 2./m;                   % lower tangent
                         sup = -1./(l.*u); iup = 1./l - sup.*l;          % upper chord
                         Lp = max(L,0); Ln = min(L,0);
@@ -390,7 +402,7 @@ end
                 case 'exp'                        % slopes, contact points and values
                     s = 4*exp(cu{op.in}).*(1 + m{1});
                 case 'reciprocal'
-                    s = 4./max(cl{op.in}, 1e-12).*(1 + m{1}./max(cl{op.in}, 1e-12));
+                    l = cl{op.in}; s = 4./l.*(1 + m{1}./l); s(~(l > 0)) = Inf;
                 case 'eprod',  s = 8*m{1}.*m{2};
                 case 'bmatmul'
                     A = reshape(m{1}, [op.ra op.ca]); B = reshape(m{2}, [op.rb op.cb]);

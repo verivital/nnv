@@ -60,12 +60,12 @@ gen_manifest() {
 gen_vit_bundle() {
     local onnx="$1"
     local bundle="${onnx}.vitbundle.mat"
-    if [ ! -f "${bundle}" ]; then
-        echo "Extracting ViT weight bundle: ${bundle} (via ${PREP_PY})"
-        "${PREP_PY}" "${NNV_ROOT}/examples/Transformer/ViT_VNNCOMP2023/extract_weights_one.py" \
-            "${onnx}" "${bundle}" \
-            || echo "WARN: ViT bundle extraction failed; run_instance falls through to unknown."
-    fi
+    # Always extract again (1-3 s): the ONNX file may have changed since the last prepare.
+    rm -f "${bundle}"
+    echo "Extracting ViT weight bundle: ${bundle} (via ${PREP_PY})"
+    "${PREP_PY}" "${NNV_ROOT}/examples/Transformer/ViT_VNNCOMP2023/extract_weights_one.py" \
+        "${onnx}" "${bundle}" \
+        || echo "WARN: ViT bundle extraction failed; run_instance falls through to unknown."
 }
 case "$2" in
     *lsnc_relu*|*traffic_signs*|*cgan*|*soundnessbench*|*vit*|*test*|*linearize*|*ml4acopf*)

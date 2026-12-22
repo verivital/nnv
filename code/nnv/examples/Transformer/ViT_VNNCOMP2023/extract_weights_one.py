@@ -49,7 +49,9 @@ def bn_affine(inits, prefix):
 
 def extract_one(onnx_path, mean=MEAN, std=STD):
     """Parse ONE benchmark ONNX into the weights-only field dict ViTReach.load wants."""
-    proto = onnx.load(str(onnx_path))
+    with open(onnx_path, "rb") as f:
+        source = f.read()
+    proto = onnx.load_model_from_string(source)
     inits = {i.name: i for i in proto.graph.initializer}
 
     # architecture scalars, inferred from the initializers (no config dict)
@@ -61,6 +63,8 @@ def extract_one(onnx_path, mean=MEAN, std=STD):
                  if k.startswith("1.") and ".0.fn.0.norm.weight" in k})
 
     out = {
+        # copy of the file, so that i_vit_sound_unsat can tell that the weights belong to it
+        "onnx_bytes": np.frombuffer(source, dtype=np.uint8),
         "patch": patch,
         "depth": depth,
         "dim": E,             # 48

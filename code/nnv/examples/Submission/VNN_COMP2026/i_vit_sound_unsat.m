@@ -22,12 +22,13 @@ function status = i_vit_sound_unsat(category, onnx, lb, ub, prop)
     try
         if ~contains(category, "vit"), return; end
         if iscell(lb) || iscell(ub), return; end  % single normalized box only
-        lb = lb(:); ub = ub(:);
+        [lb, ub] = i_widen(lb(:), ub(:));
         if numel(lb) ~= 3*32*32 || numel(ub) ~= numel(lb), return; end
 
         bundle = [char(onnx) '.vitbundle.mat'];    % weights-only .mat (built in prepare)
         if exist(bundle, 'file') ~= 2, return; end % no bundle -> sound fall-through
         M   = ViTReach.load(bundle);
+        if ~i_same_file(M, onnx), return; end      % weights of another network -> defer
         ops = ViTCrown.toOps(M);
         if ops{1}.dim ~= numel(lb), return; end    % layout mismatch -> defer
 
@@ -39,7 +40,7 @@ function status = i_vit_sound_unsat(category, onnx, lb, ub, prop)
         if np < 1, return; end
         Gall = []; gall = []; disjOf = [];          % stack rows, tag with disjunct index
         for cp = 1:np
-            Gc = double(Hg(cp).G); gc = double(Hg(cp).g(:));
+            Gc = double(Hg(cp).G); [~, gc] = i_widen([], Hg(cp).g(:));
             if size(Gc,2) ~= 10, return; end        % spec not over the 10 logits -> defer
             Gall = [Gall; Gc]; gall = [gall; gc];               %#ok<AGROW>
             disjOf = [disjOf; cp*ones(size(Gc,1),1)];           %#ok<AGROW>
@@ -72,6 +73,23 @@ function status = i_vit_sound_unsat(category, onnx, lb, ub, prop)
         fprintf('ViT sound-unsat skipped (%s) -> fall through to falsify/unknown\n', ME.message);
         status = 2;
     end
+end
+
+function [lo, hi] = i_widen(lo, hi)
+    % load_vnnlib rounds the numbers of the property to single: one step outwards
+    % covers the original numbers. All bounds are computed in double.
+    if isa(lo, 'single'), lo = double(lo) - double(eps(lo)); end
+    if isa(hi, 'single'), hi = double(hi) + double(eps(hi)); end
+    lo = double(lo); hi = double(hi);
+end
+
+function tf = i_same_file(M, onnx)
+    % The bundle holds a copy of the ONNX file that its weights were read from
+    tf = false;
+    fid = fopen(char(onnx), 'r');
+    if fid < 0 || ~isfield(M, 'onnx_bytes'), if fid >= 0, fclose(fid); end, return; end
+    bytes = fread(fid, Inf, '*uint8'); fclose(fid);
+    tf = isequal(bytes(:), M.onnx_bytes(:));
 end
 
 function v = i_envnum(name, dflt)

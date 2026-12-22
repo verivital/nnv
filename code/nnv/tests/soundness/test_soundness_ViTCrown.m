@@ -48,6 +48,35 @@ lb = [-1; -1]; ub = [1; 1];
 low = ViTCrown.optimizeAlpha(ops, lb, ub, cl, cu, 1, struct('nIter', 5));
 assert(isfinite(low) && low <= -4 + 1e-6 && low > -4.1);
 
+%% Test 6: Softmax of very small scores
+% Both probabilities are 0.5, but the sum of the exponentials is 2.5e-14. The output
+% 0.25 - p is -0.25 for every input.
+ops = {struct('type', 'input', 'in', [], 'dim', 1, 'mat', []), ...
+       ViTCrown.affineOp(1, [1; 1], [-32; -32], [2 1]), ...
+       struct('type', 'exp', 'in', 2, 'dim', 2, 'mat', [2 1]), ...
+       ViTCrown.affineOp(3, [1 1], 0, [1 1]), ...
+       struct('type', 'reciprocal', 'in', 4, 'dim', 1, 'mat', [1 1]), ...
+       ViTCrown.affineOp(5, [1; 1], [0; 0], [2 1]), ...
+       struct('type', 'eprod', 'in', [3 6], 'dim', 2, 'mat', [2 1]), ...
+       ViTCrown.affineOp(7, [-1 0], 0.25, [1 1])};
+for r = [0 0.1 2]
+    [cl, cu] = ViTCrown.forwardIBP(ops, -r, r);
+    checkBoxes(ops, -r, r, cl, cu);
+    low = ViTCrown.backwardCROWN(ops, -r, r, cl, cu, 1);
+    assert(low <= -0.25 + 1e-9, 'lower bound %g', low);
+    assert(r > 0 || low > -0.26);
+end
+
+%% Test 7: Bounds given in single precision, as load_vnnlib does
+% The output is -2^-22 at the only point of the box.
+ops = {struct('type', 'input', 'in', [], 'dim', 3, 'mat', []), ...
+       ViTCrown.affineOp(1, [-8 -2^-21 8], 2^-22, [1 1])};
+x = single([1; 1; 1]);
+[cl, cu] = ViTCrown.forwardIBP(ops, x, x);
+assert(isa(cl{2}, 'double') && cl{2} <= -2^-22 && cu{2} >= -2^-22);
+low = ViTCrown.backwardCROWN(ops, x, x, cl, cu, 1);
+assert(isa(low, 'double') && low <= -2^-22);
+
 function ops = overflowing(s)
     % a = 1000*x1, b = s*1000*x1, and 1 - relu(3*relu([0 1]*[exp(a - b); x2] + 1) - 1).
     % The interval bound of the exponential is Inf, and 0*Inf = NaN.

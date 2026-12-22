@@ -33,6 +33,10 @@ classdef ViTCrown
     %
     % Author: NNV Team (ViT track). Date 2026.
 
+    properties (Constant, Hidden)
+        ROUND = 4096*eps;   % relative error allowed for one op, sums included
+    end
+
     methods (Static)
 
         % ================= lowering =================
@@ -60,7 +64,6 @@ classdef ViTCrown
                 V = ViTCrown.perTokenOp(ops, xnIdx, blk.Mv, blk.bv, N, E); ops{end+1}=V; vIdx=numel(ops);
                 headOuts = zeros(1,H);
                 for h = 1:H
-                    cols = (h-1)*D + (1:D);
                     % slice head h's channels (e-major: state idx (e-1)*N+n)
                     Sh = ViTCrown.sliceOp(qIdx, h, D, N, E); ops{end+1}=Sh; qhIdx=numel(ops);
                     Kh = ViTCrown.sliceOp(kIdx, h, D, N, E); ops{end+1}=Kh; khIdx=numel(ops);
@@ -164,7 +167,7 @@ end
             else
                 margins = ViTCrown.backwardCROWN(ops, lb, ub, cl, cu, C, [], mmaps);
             end
-            robust = all(margins > 0);
+            robust = ViTCrown.allFinite(cl, cu) && all(margins > 0);
             info = struct('lb',lb,'ub',ub,'C',C);
         end
 
@@ -176,6 +179,11 @@ end
             % ov (optional) = cell(n,1) of [lo hi] range overrides (GenBaB score split):
             % after computing op k its box is intersected with ov{k} (SOUND: case-split
             % on the score value covers the original range).
+            % If an op overflows, 0*Inf or Inf-Inf gives NaN. That bound is unknown and
+            % becomes -Inf or Inf. Left as NaN, max(NaN,0) = 0 in the next relu would
+            % turn it into a finite box that does not contain the true values.
+            % Every box is widened by the rounding error of its op, which matters
+            % where large values cancel.
             n = numel(ops); cl = cell(n,1); cu = cell(n,1);
             if nargin < 4, ov = []; end
             for k = 1:n
@@ -214,11 +222,18 @@ end
                         El=cl{op.in(1)}; Eu=cu{op.in(1)}; Rl=cl{op.in(2)}; Ru=cu{op.in(2)};
                         c1=El.*Rl; c2=El.*Ru; c3=Eu.*Rl; c4=Eu.*Ru;
                         cl{k} = min(min(c1,c2),min(c3,c4)); cu{k} = max(max(c1,c2),max(c3,c4));
+                        lost = isnan(c1+c2+c3+c4);              % min/max skip a NaN corner
+                        cl{k}(lost) = NaN; cu{k}(lost) = NaN;
                     case 'concat'
                         cl{k} = cell2mat(arrayfun(@(j) cl{j}, op.in(:),'uni',0));
                         cu{k} = cell2mat(arrayfun(@(j) cu{j}, op.in(:),'uni',0));
                     otherwise, error('ViTCrown:forwardIBP','unknown op %s',op.type);
                 end
+                if ~any(strcmp(op.type, {'input','relu','concat'}))
+                    pad = ViTCrown.ROUND*ViTCrown.opSize(op, cl, cu);
+                    cl{k} = cl{k} - pad; cu{k} = cu{k} + pad;
+                end
+                cl{k}(isnan(cl{k})) = -Inf; cu{k}(isnan(cu{k})) = Inf;
                 if ~isempty(ov) && ~isempty(ov{k})         % GenBaB score range split
                     cl{k} = max(cl{k}, ov{k}(:,1));
                     cu{k} = min(cu{k}, ov{k}(:,2));
@@ -234,6 +249,8 @@ end
             % softmax = constant IBP box (zero coeff to score). alpha (optional) is a
             % cell: alpha{k} = lower-slope vector for relu op k (default area-adaptive).
             % mmaps (optional) = precomputed bmatmul McCormick maps (precomputeMaps).
+            % The result is lowered by the rounding errors of the pass, except while
+            % alpha is a dlarray (optimizeAlpha evaluates its answer again in double).
             n = numel(ops); S = size(C,1);
             if nargin < 10 || isempty(startOp), startOp = n; end
             Lam = cell(n,1);                 % Lam{k}: [S x dim(op k)] lower-bound coeff
@@ -241,10 +258,17 @@ end
             if nargin < 7 || isempty(alpha), alpha = cell(n,1); end
             if nargin < 8 || isempty(mmaps), mmaps = ViTCrown.precomputeMaps(ops, cl, cu); end
             if nargin < 9 || isempty(battn), battn = cell(n,1); end
+            track = ~any(cellfun(@(v) isa(v,'dlarray') || ...
+                (isstruct(v) && isa(v.aL,'dlarray')), [alpha(:); battn(:)]));
+            err = zeros(S,1);                    % size of the terms that are added up
             for k = n:-1:1
                 L = Lam{k};
                 if isempty(L), continue; end
                 op = ops{k};
+                if track
+                    err = err + ViTCrown.weigh(L, ViTCrown.opSize(op, cl, cu) ...
+                        + max(abs(cl{k}), abs(cu{k})));
+                end
                 switch op.type
                     case 'input'
                         % leaf: keep L as Lin
@@ -323,6 +347,7 @@ end
             end
             Lin = Lam{1};
             lbnd = max(Lin,0)*lb + min(Lin,0)*ub + bL;   % min over box
+            if track, lbnd = lbnd - ViTCrown.ROUND*(err + abs(bL)); end
         end
 
         % ============= CROWN intermediate bounds (backward-pass refinement) ====
@@ -349,6 +374,43 @@ end
             rhi(ok) = min(cuv(ok), hi(ok));
             bad = rlo > rhi;                               % emptied intersection -> keep IBP
             rlo(bad) = clv(bad); rhi(bad) = cuv(bad);
+        end
+
+        function s = opSize(op, cl, cu)
+            % Size of the largest terms in op and in its linear relaxations, for the
+            % rounding errors: one entry per output
+            m = cell(1, numel(op.in));
+            if ~strcmp(op.type, 'concat')
+                for j = 1:numel(op.in), m{j} = max(abs(cl{op.in(j)}), abs(cu{op.in(j)})); end
+            end
+            switch op.type
+                case 'affine', s = ViTCrown.weigh(op.W, m{1}) + abs(op.b);
+                case 'add',    s = m{1} + m{2};
+                case 'relu',   s = 3*m{1};
+                case 'exp'                        % slopes, contact points and values
+                    s = 4*exp(cu{op.in}).*(1 + m{1});
+                case 'reciprocal'
+                    s = 4./max(cl{op.in}, 1e-12).*(1 + m{1}./max(cl{op.in}, 1e-12));
+                case 'eprod',  s = 8*m{1}.*m{2};
+                case 'bmatmul'
+                    A = reshape(m{1}, [op.ra op.ca]); B = reshape(m{2}, [op.rb op.cb]);
+                    if strcmp(op.mode, 'abt'), B = B'; end
+                    s = 8*reshape(A*B, [], 1);
+                otherwise,     s = zeros(op.dim, 1);
+            end
+        end
+
+        function r = weigh(L, m)
+            % abs(L)*m with 0*Inf = 0
+            L = abs(L); m = m(:); bad = ~isfinite(m); m(bad) = 0;
+            r = full(L*m);
+            if any(bad), r(any(L(:,bad) > 0, 2)) = Inf; end
+        end
+
+        function tf = allFinite(cl, cu)
+            % true if every bound of every op is finite. A verdict needs this, because
+            % max and min skip NaN and could hide an overflow from the final margins.
+            tf = all(cellfun(@(v) all(isfinite(v(:))), [cl(:); cu(:)]));
         end
 
         function [cl, cu, mmaps] = refineScores(ops, lb, ub)

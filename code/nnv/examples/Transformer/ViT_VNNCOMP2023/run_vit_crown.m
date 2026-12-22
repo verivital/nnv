@@ -59,11 +59,11 @@ function summary = run_vit_crown(modelName, nInst, opt)
         [lb,ub] = ViTReach.epsBox(M, img, eps);
 
         tk = tic;
-        [cl,cu,mm] = ViTCrown.refineBounds(ops, lb, ub, maxRefine);
+        [cl,cu] = ViTCrown.refineBounds(ops, lb, ub, maxRefine);
         mg = ViTCrown.optimizeAlpha(ops, lb, ub, cl, cu, C, struct('nIter',nIter,'lr',lr));
         times(k) = toc(tk);
         margins(k) = min(mg);
-        robust(k)  = all(mg > 0);
+        robust(k)  = ViTCrown.allFinite(cl, cu) && all(mg > 0);
 
         % soundness self-check: a "robust" verdict must not be falsifiable
         if robust(k) && selfcheck

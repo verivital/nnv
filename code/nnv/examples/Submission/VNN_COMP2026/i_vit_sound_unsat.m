@@ -48,6 +48,7 @@ function status = i_vit_sound_unsat(category, onnx, lb, ub, prop)
         nIter = i_envnum('NNV_VIT_ALPHA_ITERS', 100);
         lr    = i_envnum('NNV_VIT_ALPHA_LR', 0.03);
         [cl, cu] = ViTCrown.refineBounds(ops, lb, ub, 2);          % CROWN intermediate bounds
+        if ~ViTCrown.allFinite(cl, cu), return; end    % overflow proves nothing -> defer
         rowLB = ViTCrown.optimizeAlpha(ops, lb, ub, cl, cu, Gall, ...
                     struct('nIter', nIter, 'lr', lr)) - gall;       % sound min_box(G*y) - g
 

@@ -1,0 +1,128 @@
+% Tests for ImagePerturbation
+% perturbation_reference.mat holds images and sets computed with n2v (Python).
+
+data = load(fullfile(nnvroot, 'code', 'nnv', 'tests', 'utils', 'perturbation_reference.mat'));
+x = data.x; y = data.y;
+
+%% Test 1: Perturbed images and sets agree with n2v
+norm = {'normalize', {[0.4 0.5], [0.2 0.3]}};
+for k = 1:numel(data.cases)
+    c = data.cases{k};
+    p = makeCase(c.name, x, y, c.range, norm);
+    for i = 1:numel(c.values)
+        d = p.apply(c.values(i)) - c.images(:, :, :, i);
+        assert(max(abs(d(:))) < 1e-9, ['image of ' c.name]);
+    end
+    S = p.set(c.part(1), c.part(2));
+    assert(max(max(max(abs(S.V(:, :, :, 1) - c.center)))) < 1e-8, ['center of ' c.name]);
+    assert(max(max(max(abs(S.V(:, :, :, 2) - c.slope)))) < 1e-8, ['slope of ' c.name]);
+    assert(max(max(max(abs(sum(abs(S.V(:, :, :, 3:end)), 4) - c.error)))) < 1e-8, ['error of ' c.name]);
+end
+
+%% Test 2: Known images
+z = zeros(5, 5); z(2, 4) = 1;
+p = ImagePerturbation.rotation(z, [0 180]);
+assert(isequal(p.apply(0), z));
+a = p.apply(90); assert(abs(a(2, 2) - 1) < 1e-12);          % counterclockwise
+p = ImagePerturbation.translation(z, [0 3]);
+a = p.apply(1); assert(isequal(a, circshift(z, [0 1])));    % to the right
+p = ImagePerturbation.translation(z, [0 3], [1 0]);
+a = p.apply(2); assert(isequal(a, circshift(z, [2 0])));    % down
+p = ImagePerturbation.gaussianBlur(z, [0 1], 'radius', 2);
+assert(isequal(p.apply(0), z));
+a = p.apply(1); assert(a(2, 4) < 0.3 && abs(a(1, 4) - a(3, 4)) > 0);
+p = ImagePerturbation.haze(z, [0 1]);
+assert(isequal(p.apply(1), ones(5, 5)));
+
+%% Test 3: Cuts, and exact sets on a line
+p = ImagePerturbation.haze(x, [0 0.5]);
+assert(max(abs(p.cuts(2) - [0 0.25 0.5])) < 1e-15);
+S = p.set(0, 0.25);
+assert(S.numPred == 1, 'a mixture needs no error');
+assert(max(max(max(abs(S.evaluate(-1) - x)))) < 1e-9);
+
+%% Test 4: Images on another scale
+p = ImagePerturbation.brightness(uint8(200 * ones(4, 4)), [0 100], 'clip', [0 255]);
+assert(isequal(p.apply(100), 255 * ones(4, 4)));
+p = ImagePerturbation.brightness(200 * ones(4, 4), [0 100], 'clip', []);
+assert(isequal(p.apply(100), 300 * ones(4, 4)));
+
+%% Test 5: Robust, not robust and unknown
+net = marginNetwork(0.9);                 % class 1 while the mean pixel is below 0.9
+img = 0.5 * ones(4, 4);
+[r, info] = ImagePerturbation.brightness(img, [0 0.3]).verify(net, 1);
+assert(r == 1 && isempty(info.open) && info.numSets == 4);
+[r, info] = ImagePerturbation.brightness(img, [0 0.45]).verify(net, 1);
+assert(r == 0 && info.parameter > 0.4 - 1e-9);
+[~, class] = max(net.evaluate(info.image)); assert(class == 2);
+[r, info] = ImagePerturbation.brightness(img, [0 0.45]).verify(net, 1, struct('samples', 0, 'maxPieces', 30));
+assert(r == 2 && size(info.open, 1) == 1);
+assert(info.open(1) > 0.3 && info.open(1) <= 0.4 && abs(info.open(2) - 0.45) < 1e-12);
+
+%% Test 6: Unsafe outputs in place of a label
+net = marginNetwork(0.9); img = 0.5 * ones(4, 4);
+p = ImagePerturbation.brightness(img, [0 0.3]);
+assert(p.verify(net, HalfSpace([0 -1], -1)) == 1);          % y2 >= 1 never occurs
+assert(p.verify(net, HalfSpace([0 -1], 0.5)) == 0);         % y2 >= -0.5 does
+both = [HalfSpace([0 -1], -1); HalfSpace([0 -1], 0.5)];      % one of them is enough
+assert(p.verify(net, both) == 0);
+
+%% Test 7: A patch at every position
+net = marginNetwork(0.6); img = 0.5 * ones(4, 4);
+p = ImagePerturbation.occlusion(img, [1 1]);
+assert(size(p.Positions, 1) == 16);
+[r, info] = p.verify(net, 1);
+assert(r == 1 && info.numSets == 16);
+p = ImagePerturbation.occlusion(img, [2 2]);                 % mean up to 0.625
+[r, info] = p.verify(net, 1);
+assert(r == 0 && numel(info.parameter) == 2);
+[r, info] = p.verify(net, 1, struct('samples', 0));
+assert(r == 2 && size(info.open, 1) == 9);
+p = ImagePerturbation.occlusion(zeros(6, 9), [3 2], 'stride', 3);
+assert(isequal(unique(p.Positions(:, 1))', [1 4]) && isequal(unique(p.Positions(:, 2))', [1 4 7 8]));
+S = p.set(1); assert(S.numPred == 6);
+
+%% Test 8: Mistakes are named
+img = 0.5 * ones(4, 4);
+fails(@() ImagePerturbation.rotation(200 * img, [0 1]), 'clip');
+fails(@() ImagePerturbation.rotation(img, [1 0]), 'range');
+fails(@() ImagePerturbation.rotation(img, [0 1], 'filling', 1), 'filling');
+fails(@() ImagePerturbation.gaussianBlur(img, [0 5]), 'radius');
+fails(@() ImagePerturbation.scaling(img, [0 1]), 'positive');
+fails(@() ImagePerturbation.gamma(img, [0 1]), 'positive');
+fails(@() ImagePerturbation.blend(img, ones(3, 3)), 'size');
+fails(@() ImagePerturbation.occlusion(img, [5 1]), 'patch');
+fails(@() ImagePerturbation.haze(img, [0 1]).verify(marginNetwork(1), 3), 'target');
+
+function p = makeCase(name, x, y, r, norm)
+    switch name
+        case 'rotation', p = ImagePerturbation.rotation(x, r, 'fill', 0.25, norm{:});
+        case 'translation', p = ImagePerturbation.translation(x, r, [1 -0.5]);
+        case 'scaling', p = ImagePerturbation.scaling(x, r, 'fill', 0.5);
+        case 'gaussianBlur', p = ImagePerturbation.gaussianBlur(x, r, 'radius', 3);
+        case 'motionBlur', p = ImagePerturbation.motionBlur(x, 4, 'angle', 30, 'strength', r);
+        case 'brightness', p = ImagePerturbation.brightness(x, r);
+        case 'contrast', p = ImagePerturbation.contrast(x, r, norm{:});
+        case 'gamma', p = ImagePerturbation.gamma(x, r);
+        case 'haze', p = ImagePerturbation.haze(x, r, 'color', [0.8 0.6]);
+        case 'blend', p = ImagePerturbation.blend(x, y, r);
+    end
+end
+
+function net = marginNetwork(limit)
+    % y1 - y2 = limit - mean(x), for a 4 x 4 image
+    W = [-ones(1, 16) / 16; ones(1, 16) / 16] / 2;
+    net = NN({FlattenLayer('flatten', 1, 1, {'in'}, {'out'}), FullyConnectedLayer(W, [limit; -limit] / 2)});
+    net.Layers{1}.Type = 'nnet.cnn.layer.FlattenLayer';
+    net.OutputSize = 2;
+end
+
+function fails(f, word)
+    message = '';
+    try
+        f();
+    catch err
+        message = err.message;
+    end
+    assert(~isempty(strfind(message, word)), ['expected an error about ' word ', got: ' message]); %#ok<STREMP>
+end

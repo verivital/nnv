@@ -46,6 +46,14 @@ Repository Folder Structure
       MNIST, GTSRB, MedMNIST, CIFAR-10 -- adversarial robustness
       verification for image classifiers.
 
+   .. grid-item-card:: Rotation, Blur, Light, Patches
+      :link: image-perturbations
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Verify a classifier for every angle of a rotation, every strength of a
+      blur or every position of a patch.
+
    .. grid-item-card:: ACAS Xu
       :link: acasxu
       :link-type: doc
@@ -154,6 +162,7 @@ Repository Folder Structure
    :hidden:
 
    image-classification
+   image-perturbations
    acasxu
    semantic-segmentation
    gnn

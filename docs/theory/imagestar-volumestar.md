@@ -38,6 +38,16 @@ This is vastly more efficient than converting to a dense Star representation.
 | ReLU | Per-pixel exact or approximate analysis |
 | Flatten | Convert to 1D Star set |
 
+### Perturbations with one parameter
+
+A box is a poor description of a rotated image: it also holds images that no rotation gives. An ImageStar keeps the pixels together. `ImagePerturbation` cuts the range of the parameter $t$ into pieces and replaces every pixel on a piece by a line with an error,
+
+$$|x_i(t) - (a_i s + b_i)| \leq e_i, \quad s = -1 \text{ at the low end of the piece and } 1 \text{ at the high end.}$$
+
+The set has one predicate variable for $s$, which all pixels share, and one for the error of each pixel. The bound $e_i$ comes from the derivative of the pixel: the piece is cut again into short intervals, and the range of the derivative on each tells how far the pixel can move from its value in the middle. Shorter pieces leave smaller errors.
+
+One line per pixel is the idea of DeepG [1]. See {doc}`/examples/image-perturbations` for the perturbations.
+
 ## VolumeStar
 
 The **VolumeStar** further extends ImageStar to 4-dimensional data: 3D spatial volumes or video frames.
@@ -86,3 +96,4 @@ Each level specializes the parent representation for higher-dimensional data whi
 
 - H.-D. Tran, S. Bak, W. Xiang, T.T. Johnson, "Towards Verification of Large Convolutional Neural Networks Using ImageStars," CAV 2020
 - S. Sasaki, D. Manzanas Lopez, P.K. Robinette, T.T. Johnson, "Robustness Verification of Video Classification Neural Networks," FormaliSE 2025
+- [1] M. Balunović, M. Baader, G. Singh, T. Gehr, M. Vechev, "Certifying Geometric Robustness of Neural Networks," NeurIPS 2019

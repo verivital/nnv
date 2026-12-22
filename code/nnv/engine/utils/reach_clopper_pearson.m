@@ -31,8 +31,7 @@ function [R, cert] = reach_clopper_pearson(net, inputs, options)
     if ~isfield(options, 'trainingSamples'), options.trainingSamples = 1000; end
     if ~isfield(options, 'margin'), options.margin = 0; end
     options = prob_options(options);
-    restore = prob_seed(options.seed); %#ok<NASGU> restores the generator on exit
-    options.seed = [];                    % the certification draws continue the stream
+    restore = prob_seed(options.seed, 2); %#ok<NASGU> restores the generator on exit
 
     if ~isa(inputs, 'function_handle')
         [xl, xu] = prob_input_bounds(inputs);
@@ -52,7 +51,8 @@ function [R, cert] = reach_clopper_pearson(net, inputs, options)
         lb = lb - pad; ub = ub + pad;
     end
 
-    cert = prob_certificate(net, inputs, @(y) any(y < lb | y > ub), options, @clopper_pearson_upper);
+    cert = prob_certificate(net, inputs, @(y) ~all(y >= lb & y <= ub), options, ...
+        @clopper_pearson_upper, 3);
     if cert.violations == cert.samples
         error(['Every output lies outside the candidate set, so there is nothing to certify. ' ...
             'Use more trainingSamples or a larger margin.']);

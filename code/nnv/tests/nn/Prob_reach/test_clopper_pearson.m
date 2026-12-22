@@ -114,3 +114,42 @@ v = 0.03; n = 200; beta = 0.1;
 k = sum(rand(n, 5000) < v, 1);
 table = clopper_pearson_upper(0:n, n, beta);
 assert(mean(table(k + 1) < v) <= beta);
+
+%% Test 13: undefined outputs count as violations
+nanHalf = @(x) x*(x > 0.5)/(x > 0.5);
+opts = struct('numSamples', 400, 'seed', 0);
+a = verify_clopper_pearson(nanHalf, Star(0, 1), HalfSpace(1, -1), opts);
+b = verify_clopper_pearson(nanHalf, Star(0, 1), @(y) y < -1, opts);
+assert(a.violations > 150 && b.violations == a.violations);
+opts.candidate = Star(0, 1);
+[~, c] = reach_clopper_pearson(nanHalf, Star(0, 1), opts);
+assert(c.violations > 150);
+
+%% Test 14: a property returns one value per output
+refused = false;
+try
+    verify_clopper_pearson(@(x) x, Star([0; 0], [1; 1]), @(y) y > 0.5);
+catch err
+    refused = ~isempty(strfind(err.message, 'one true or false'));
+end
+assert(refused);
+
+%% Test 15: a box is not certified with the draws that built it
+beta = 0.1; failures = [0 0];
+for seed = 1:40
+    opts = struct('numSamples', 40, 'trainingSamples', 40, 'beta', beta, 'seed', seed);
+    R = reach_clopper_pearson(@(x) x, Star([0; 0], [1; 1]), opts);
+    B = R.getBox; lb = B.lb; ub = B.ub;
+    risk = 1 - prod(ub - lb);
+    v = verify_clopper_pearson(@(x) x, Star([0; 0], [1; 1]), @(y) any(y < lb | y > ub), opts);
+    opts.candidate = B;
+    [~, c] = reach_clopper_pearson(@(x) x, Star([0; 0], [1; 1]), opts);
+    failures = failures + [risk > v.bound, risk > c.bound];
+end
+assert(all(failures <= 12));
+
+%% Test 16: the printed bound is not below the bound
+for p = [0.013719 1.38e-5 1.38e-8 0.5]
+    printed = str2double(prob_percent(p))/100;
+    assert(printed >= p && printed <= 1.1*p);
+end

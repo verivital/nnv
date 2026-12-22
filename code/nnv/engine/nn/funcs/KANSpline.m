@@ -99,8 +99,11 @@ classdef KANSpline
         end
 
         function [lo, hi] = derivativeRange(obj, lb, ub)
-            % Certified range of the derivative of every edge. At the knots of an
-            % order-1 spline the derivatives from both sides are included.
+            % Certified range of the derivative of every edge. At a knot of an
+            % order-1 spline the slope jumps. Both slopes are included if the knot
+            % is inside the interval or if lb(p) == ub(p) is the knot. If a wider
+            % interval ends at the knot, only its slope from inside is included, so
+            % that splitting a box at a knot separates the two slopes.
             [lo, hi] = obj.extremes(lb, ub, 1, []);
         end
 
@@ -172,17 +175,21 @@ classdef KANSpline
             end
         end
 
-        function rows = pieces(obj, p, a, b)
+        function rows = pieces(obj, p, a, b, bothSides)
             % Overlaps of [a, b] with the knot cells of input p, one row
             % [cell, from, to] each. Cell 0 is the outside, where the spline is
-            % zero. A point gets one row.
+            % zero. A point gets one row, or two if it is a knot and bothSides is
+            % true.
             t = [-inf obj.knots(p, :) inf];
             from = max(t(1:end-1), a);
             to = min(t(2:end), b);
             if a < b
                 hit = find(to > from);
             else
-                hit = find(to >= from, 1);
+                hit = find(to >= from);
+                if nargin < 5 || ~bothSides
+                    hit = hit(1);                     % the spline is continuous
+                end
             end
             cells = hit - 1;
             cells(cells == size(obj.knots, 2)) = 0;
@@ -229,7 +236,7 @@ classdef KANSpline
             end
             lo = inf(obj.nOut, obj.nIn); hi = -lo;
             for p = 1:obj.nIn
-                rows = obj.pieces(p, lb(p), ub(p));
+                rows = obj.pieces(p, lb(p), ub(p), order == 1);
                 for i = 1:size(rows, 1)
                     [x, v, pad] = obj.samples(p, rows(i, 1), rows(i, 2), rows(i, 3), order);
                     if ~isempty(slope)

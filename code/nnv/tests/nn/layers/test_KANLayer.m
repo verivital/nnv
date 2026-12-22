@@ -138,6 +138,19 @@ net = NN({KANLayer(zeros(1, 1, 5), grid1, 1, 1)});
 r = net.verify_safety(Star(-2, 2), HalfSpace(1, -0.279), struct('reachMethod', 'exact-star'), 100);
 assert(r ~= 0);
 
+%% Test 18: At a knot, the derivative range has the slopes of both sides
+sp = hatLayer.Spline;
+for x = [-0.5 0 0.5]
+    [lo, hi] = sp.derivativeRange(x, x);
+    t = 2*(x <= 0) - 2*(x >= 0);                 % -2 and 2 at 0, else with a zero
+    if x == 0, want = [-2 2]; else, want = sort([0 t]); end
+    assert(isequal([lo hi], want));
+end
+[lo, hi] = sp.derivativeRange(-0.25, 0.25);
+assert(isequal([lo hi], [-2 2]));
+[lo, hi] = sp.derivativeRange(0.25, 0.25);
+assert(isequal([lo hi], [-2 -2]));
+
 function [lo, hi] = hull(S)
     lo = inf(S(1).dim, 1); hi = -lo;
     for i = 1:numel(S)

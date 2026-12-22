@@ -7,7 +7,8 @@ classdef DualInterval
     %
     % Supported: + - * / ^ (and .* ./ .^) with integer powers, matrices of numbers
     % times a vector, sin, cos, exp, log, sqrt, tanh, sum, indexing and [a; b].
-    % Anything else raises an error, and NeuralCBF then does without.
+    % Every value is a column vector. Anything else, a row vector included, raises
+    % an error, and NeuralCBF then does without.
     %
     % Example
     %   y = f(DualInterval.variable(lb, ub));     % y.v values, y.lo <= Jacobian <= y.hi
@@ -43,6 +44,14 @@ classdef DualInterval
 
         function m = length(obj)
             m = size(obj.lo, 1);
+        end
+
+        function m = numel(obj, varargin)
+            m = size(obj.lo, 1);
+        end
+
+        function bool = isscalar(obj)
+            bool = size(obj.lo, 1) == 1;
         end
 
         function varargout = size(obj, varargin)
@@ -157,8 +166,14 @@ classdef DualInterval
             y = chain(x, t, 1 - t .^ 2);
         end
 
-        function y = sum(x, varargin)
-            y = ones(1, size(x.lo, 1)) * x;
+        function y = sum(x, dim)
+            if nargin < 2 || isequal(dim, 1)
+                y = ones(1, size(x.lo, 1)) * x;
+            elseif isequal(dim, 2)
+                y = x;                                % the rows have one entry
+            else
+                error('No derivative rule for this sum');
+            end
         end
 
         function z = vertcat(varargin)
@@ -199,6 +214,9 @@ classdef DualInterval
         function x = lift(x, n)
             % A number or an interval as a constant
             if ~isa(x, 'DualInterval')
+                if size(x, 2) ~= 1
+                    error('No derivative rule for a row vector or a matrix here');
+                end
                 if isnumeric(x), x = interval(x(:), x(:)); end
                 m = numel(infimum(x));
                 x = DualInterval(x, zeros(m, n), zeros(m, n));

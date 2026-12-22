@@ -97,6 +97,36 @@ catch
 end
 assert(failed);
 
+%% Test 9: a function of the state has the right derivatives or is refused
+fs = {@(x) sum(x), @(x) sum(x, 1), @(x) sum(x, 2), @(x) x/numel(x), ...
+      @(x) ones(1, numel(x))*x, @(x) isscalar(x)*x, @(x) size(x, 1)*x, ...
+      @(x) x.*[1 2], @(x) x + [1 2], @(x) sum(x.*[1 2], 2), @(x) x.*[1; 2], ...
+      @(x) x./[1 2], @(x) x(1)*[1 2], @(x) x'*x, @(x) norm(x), @(x) max(x, 0)};
+known = [1 2 3 4 5 7 11];                            % these must not be refused
+lb = [1; -0.6]; ub = [2; 0.4]; x = 0.5*(lb + ub);
+for i = 1:numel(fs)
+    try
+        y = fs{i}(DualInterval.variable(lb, ub));
+    catch
+        assert(~ismember(i, known), func2str(fs{i}));
+        continue
+    end
+    for j = 1:2
+        e = zeros(2, 1); e(j) = 1e-6;
+        d = (fs{i}(x + e) - fs{i}(x - e))/2e-6;
+        assert(isequal(size(d), size(y.lo(:, j))), func2str(fs{i}));
+        assert(all(d >= y.lo(:, j) - 1e-6 & d <= y.hi(:, j) + 1e-6), func2str(fs{i}));
+    end
+end
+
+%% Test 10: a sum over the second dimension does not prove a false condition
+% The dynamics are [-x(2); 0], so h = x(1) falls at rate 0.4 where x(2) = 0.4
+cbf = NeuralCBF(NN({FullyConnectedLayer([1 0], 0)}), ...
+    @(x) [-x(2); 0] + sum(x, 2) - x, Box([1; -0.6], [2; 0.4]));
+cbf.Alpha = 0;
+r = cbf.verify(struct('conditions', {{'derivative'}}, 'samples', 0, 'maxBoxes', 200));
+assert(r.result ~= 1, r.summary);
+
 function net = pendulumBarrier()
     folder = fullfile(nnvroot, 'code', 'nnv', 'examples', 'NNCS', 'NeuralCBF');
     addpath(folder);

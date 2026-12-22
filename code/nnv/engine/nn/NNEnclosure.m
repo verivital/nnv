@@ -26,6 +26,7 @@ classdef NNEnclosure
 
     properties (Access = private)
         steps = {};      % one struct per layer
+        bothSides = false;
     end
 
     properties (Constant, Hidden)
@@ -34,8 +35,14 @@ classdef NNEnclosure
 
     methods
 
-        function obj = NNEnclosure(net)
+        function obj = NNEnclosure(net, bothSides)
             % @net: NN object
+            % @bothSides: if a kink lies on the edge of a box, include the gradients
+            %     on both sides of it. By default only the side inside the box
+            %     counts, so that splitting a box at a kink separates the two.
+            if nargin > 1
+                obj.bothSides = bothSides;
+            end
             if ~isa(net, 'NN')
                 error('Expected an NN object, got %s', class(net));
             end
@@ -72,6 +79,10 @@ classdef NNEnclosure
                         error(['No value and gradient bounds for %s. Supported: ' ...
                             'FullyConnectedLayer, ReluLayer, LeakyReluLayer, TanhLayer, ' ...
                             'SigmoidLayer, SiLULayer and KANLayer'], class(L));
+                end
+                if ~all(isfinite([s.W(:); s.b(:); s.gamma])) || ...
+                        (~isempty(s.spline) && ~s.spline.isFinite())
+                    error('Layer %d has weights that are not finite', i);
                 end
                 if ~isempty(size_)
                     if obj.nIn == 0
@@ -182,6 +193,9 @@ classdef NNEnclosure
             z = 0.5 * (lb + ub);                      % value at the centre
             r = max(ub - z, z - lb);                  % radius around the rounded centre
             a = lb; b = ub;
+            if obj.bothSides                          % step over a kink on the edge
+                a = a - obj.ROUND * (1 + abs(a)); b = b + obj.ROUND * (1 + abs(b));
+            end
             Jl = [eye(n), V]; Ju = Jl;                % derivatives, then directions
             c = V; R = zeros(n, k); G = zeros(n, k, 0);  % J*V = c + G*e +- R, |e| <= 1
             trace = cell(numel(obj.steps), 4);

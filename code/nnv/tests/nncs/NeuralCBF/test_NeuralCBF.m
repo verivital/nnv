@@ -155,6 +155,36 @@ for alpha = {1, []}
     assert(r.result ~= 0, r.summary);
 end
 
+%% Test 15: One input has to work on both sides of a kink
+% x2 falls at rate 5 for every input, from the initial into the unsafe set. The kinks
+% of h = 1 - 10*|x1| - |x2| lie on the edges of the boxes.
+C = zeros(1, 2, 3); C(1, 1, :) = [-15 0 -15]; C(1, 2, :) = [-0.5 1 -0.5];
+kan = NN({KANLayer('k', C, repmat([-3 -1.5 0 1.5 3], 2, 1), 1)});
+relu = NN({FullyConnectedLayer([1 0; -1 0; 0 1; 0 -1], zeros(4, 1)), ReluLayer('relu'), ...
+           FullyConnectedLayer([-10 -10 -1 -1], 1)});
+nets = {kan, relu};
+for i = 1:2
+    cbf = NeuralCBF(nets{i}, @(x, u) [u(1); -5 + 0*x(1)], Box([-1.5; -1.5], [1.5; 1.5]));
+    cbf.InputSet = Box(-1, 1);
+    for bounds = {'linear', 'interval'}
+        r = cbf.verify(struct('conditions', {{'derivative'}}, 'maxBoxes', 300, ...
+            'bounds', bounds{1}));
+        assert(r.result ~= 1, r.summary);
+    end
+    % a stable plant that hardly uses its input
+    cbf = NeuralCBF(nets{i}, @(x, u) [-x(1) + u(1); -x(2)], Box([-1.5; -1.5], [1.5; 1.5]));
+    cbf.InputSet = Box(-1e-3, 1e-3);
+    r = cbf.verify(struct('conditions', {{'derivative'}}, 'maxBoxes', 5000));
+    assert(r.result == 1, r.summary);
+end
+
+%% Test 16: Weights that are not finite are refused
+% max(NaN, 0) = 0 would hide the NaN behind a ReLU
+h = NN({FullyConnectedLayer([NaN 0; 0 1], [0; 0]), ReluLayer('relu'), ...
+        FullyConnectedLayer([1 1], 1)});
+cbf = NeuralCBF(h, @(x) -x, Box([-1; -1], [1; 1]));
+assertFails(@() cbf.verify());
+
 function assertFails(f)
     failed = false;
     try

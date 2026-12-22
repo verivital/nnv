@@ -127,6 +127,60 @@ cbf.Alpha = 0;
 r = cbf.verify(struct('conditions', {{'derivative'}}, 'samples', 0, 'maxBoxes', 200));
 assert(r.result ~= 1, r.summary);
 
+%% Test 11: dynamics written with one assignment per component
+fs = {@assignExisting, @assignGrowing, @assignZeros, @assignRange, @assignNumber, ...
+      @(x) subsasgn(x, substruct('()', {2, 2}), x(1)), @(x) repmat(x(1), 2, 1), ...
+      @(x) cat(1, x(1), x(2)), @(x) x', @(x) reshape(x, 1, 2)};
+known = [1 4 5];                                     % these must not be refused
+lb = [1; -0.6]; ub = [2; 0.4]; x = 0.5*(lb + ub);
+for i = 1:numel(fs)
+    try
+        y = fs{i}(DualInterval.variable(lb, ub));
+        lo = y.lo; hi = y.hi;                        % fails for an array of objects
+    catch
+        assert(~ismember(i, known), func2str(fs{i}));
+        continue
+    end
+    for j = 1:2
+        e = zeros(2, 1); e(j) = 1e-6;
+        d = (fs{i}(x + e) - fs{i}(x - e))/2e-6;
+        assert(isequal(size(d), size(lo(:, j))), func2str(fs{i}));
+        assert(all(d >= lo(:, j) - 1e-6 & d <= hi(:, j) + 1e-6), func2str(fs{i}));
+    end
+end
+
+%% Test 12: an assignment in the dynamics does not prove a false condition
+% h = 3 + x2, and dh/dt + h = -0.02 at x = (1, 1)
+cbf = NeuralCBF(NN({FullyConnectedLayer([0 1], 3)}), @assignExisting, Box([-1; -1], [1; 1]));
+r = cbf.verify(struct('conditions', {{'derivative'}}, 'samples', 0, 'maxBoxes', 500));
+assert(r.result ~= 1, r.summary);
+
+function dx = assignExisting(x)
+    dx = [0 1; 0 -1]*x;
+    dx(2) = dx(2) - 2 - 0.51*(x(1)^2 + x(2)^2);
+end
+
+function dx = assignGrowing(x)
+    dx(1, 1) = x(2);
+    dx(2, 1) = x(1)*x(2) - 1;
+end
+
+function dx = assignZeros(x)
+    dx = zeros(2, 1);
+    dx(1) = x(2);
+    dx(2) = x(1)*x(2) - 1;
+end
+
+function dx = assignRange(x)
+    dx = 2*x;
+    dx(1:2) = [x(2); x(1)^2];
+end
+
+function dx = assignNumber(x)
+    dx = 2*x;
+    dx(1) = 3;
+end
+
 function net = pendulumBarrier()
     folder = fullfile(nnvroot, 'code', 'nnv', 'examples', 'NNCS', 'NeuralCBF');
     addpath(folder);

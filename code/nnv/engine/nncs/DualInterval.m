@@ -6,8 +6,8 @@ classdef DualInterval
     % differentiation. NeuralCBF uses it to linearise the dynamics.
     %
     % Supported: + - * / ^ (and .* ./ .^) with integer powers, matrices of numbers
-    % times a vector, sin, cos, exp, log, sqrt, tanh, sum, indexing and [a; b].
-    % Every value is a column vector. Anything else, a row vector included, raises
+    % times a vector, sin, cos, exp, log, sqrt, tanh, sum, [a; b], and reading and
+    % assigning entries. Every value is a column vector. Anything else, a row vector included, raises
     % an error, and NeuralCBF then does without.
     %
     % Example
@@ -86,6 +86,43 @@ classdef DualInterval
             else
                 [varargout{1:max(nargout, 1)}] = builtin('subsref', obj, S);
             end
+        end
+
+        function obj = subsasgn(obj, S, y)
+            % obj(i) = y, also where obj is a number or does not exist yet
+            if numel(S) > 1 || ~strcmp(S.type, '()') || numel(S.subs) > 2
+                error('No derivative rule for this assignment');
+            end
+            if numel(S.subs) == 2 && ~isequal(S.subs{2}, 1) && ~ischar(S.subs{2})
+                error('A DualInterval is a column vector');
+            end
+            if isa(y, 'DualInterval'), n = size(y.lo, 2); else, n = size(obj.lo, 2); end
+            y = DualInterval.lift(y, n);
+            if builtin('isempty', obj)
+                l = zeros(0, 1); u = l; dl = zeros(0, n); du = dl;
+            else
+                obj = DualInterval.lift(obj, n);
+                l = infimum(obj.v); u = supremum(obj.v); dl = obj.lo; du = obj.hi;
+            end
+            i = S.subs{1};
+            if ischar(i)
+                i = 1:numel(l);
+            elseif islogical(i)
+                i = find(i);
+            end
+            k = numel(i); m = size(y.lo, 1);
+            if m == 1
+                j = ones(k, 1);
+            elseif m == k
+                j = 1:k;
+            else
+                error('The sides of the assignment have different lengths');
+            end
+            new = numel(l)+1:max([i(:); 0]);          % entries that are skipped are 0
+            l(new, 1) = 0; u(new, 1) = 0; dl(new, 1:n) = 0; du(new, 1:n) = 0;
+            yl = infimum(y.v); yu = supremum(y.v);
+            l(i) = yl(j); u(i) = yu(j); dl(i, :) = y.lo(j, :); du(i, :) = y.hi(j, :);
+            obj = DualInterval(interval(l, u), dl, du);
         end
 
         function z = plus(x, y)
@@ -197,6 +234,14 @@ classdef DualInterval
             z = varargin{1};
         end
 
+        % These would build an array of objects or return x unchanged
+        function transpose(~),    DualInterval.refuse('transpose'); end
+        function ctranspose(~),   DualInterval.refuse('transpose'); end
+        function cat(varargin),   DualInterval.refuse('cat'); end
+        function repmat(varargin),  DualInterval.refuse('repmat'); end
+        function reshape(varargin), DualInterval.refuse('reshape'); end
+        function permute(varargin), DualInterval.refuse('permute'); end
+
     end
 
     methods (Access = private)
@@ -210,6 +255,10 @@ classdef DualInterval
     end
 
     methods (Static, Access = private)
+
+        function refuse(name)
+            error('No derivative rule for %s', name);
+        end
 
         function x = lift(x, n)
             % A number or an interval as a constant

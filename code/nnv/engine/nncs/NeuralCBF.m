@@ -27,9 +27,12 @@ classdef NeuralCBF < handle
     %
     % Notes
     %   - Without a Controller, the derivative condition asks whether some input of
-    %     InputSet works at every state. For barriers with kinks (ReLU, order-1
-    %     KAN) this covers the states where h is differentiable. Whether the inputs
-    %     can be combined into a Lipschitz feedback law is a separate question.
+    %     InputSet works at every state. On a kink of the barrier (ReLU, order-1
+    %     KAN) one input must work for the gradients on all sides, otherwise the
+    %     result is unknown. Whether the inputs can be combined into a Lipschitz
+    %     feedback law is a separate question.
+    %   - Regions count inside the domain only. A Box that does not fit is an error,
+    %     a HalfSpace or a function is restricted to the domain.
     %   - Bounds are padded for rounding errors, directed rounding is not used.
     %
     % See also NNEnclosure, KANLayer, load_KAN_from_mat
@@ -154,7 +157,11 @@ classdef NeuralCBF < handle
                 error('Domain must be a Box');
             end
             n = obj.Domain.dim;
-            obj.E = NNEnclosure(obj.Barrier);
+            % A best input is chosen per box. On a kink at the edge of the box it can
+            % lead to the other side, so the gradients there count too. In a closed
+            % loop the vector field is continuous, and the box on that side is enough.
+            bothSides = isempty(obj.Controller) && ~isempty(obj.InputSet);
+            obj.E = NNEnclosure(obj.Barrier, bothSides);
             if obj.E.nOut ~= 1 || obj.E.nIn ~= n
                 error('The barrier must map %d states to one output, it maps %d to %d', ...
                     n, obj.E.nIn, obj.E.nOut);
@@ -459,7 +466,9 @@ classdef NeuralCBF < handle
                     u = obj.Controller(x); uc = obj.pointControl(c);
                 end
                 F = obj.f(x, u);
-                if ~isa(F, 'DualInterval') || size(F.lo, 1) ~= numel(c)
+                % one object with one row per state, not an array of objects
+                if ~isa(F, 'DualInterval') || builtin('numel', F) ~= 1 ...
+                        || ~isequal(size(F.lo), [numel(c) numel(c)])
                     return
                 end
             catch

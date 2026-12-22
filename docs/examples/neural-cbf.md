@@ -65,8 +65,9 @@ states, run times are similar.
 ## Limits of the guarantee
 
 - The search splits the domain, so its cost grows quickly with the number of states.
-- For barriers with kinks (ReLU, order-1 KANs) and no controller, the derivative
-  condition covers the states where `h` is differentiable.
+- For barriers with kinks (ReLU, order-1 KANs) and no controller, one input must
+  satisfy the derivative condition for the gradients on all sides of a kink. If the
+  sides need different inputs, the result is unknown.
 - Whether the best inputs can be combined into a Lipschitz feedback law is a separate
   question.
 - Bounds are padded for rounding errors. Directed rounding is not used.

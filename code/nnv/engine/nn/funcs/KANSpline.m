@@ -64,6 +64,12 @@ classdef KANSpline
             end
         end
 
+        function bool = isFinite(obj)
+            % false if a coefficient, knot or weight is NaN or infinite
+            bool = all(isfinite([obj.knots(:); obj.base(:)])) && ...
+                all(cellfun(@(c) all(isfinite(c(:))), obj.poly));
+        end
+
         function y = forward(obj, X)
             % Layer output, X is P x N and y is Q x N
             y = zeros(obj.nOut, size(X, 2));

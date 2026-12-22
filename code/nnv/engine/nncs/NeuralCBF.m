@@ -38,7 +38,7 @@ classdef NeuralCBF < handle
         Barrier = [];             % NN with one output
         Dynamics = [];            % function handle @(x) or @(x, u), affine in u, or
                                   % a NonLinearODE. Evaluated on numbers and on
-                                  % CORA intervals
+                                  % CORA intervals: write sqrt(sum(x.^2)), not norm
         Domain = [];              % Box, the region where the conditions are checked
         InputSet = [];            % Box of admissible inputs
         Controller = [];          % NN or function handle, [] = best admissible input
@@ -114,6 +114,7 @@ classdef NeuralCBF < handle
             obj.prepare();
             regions.initial = obj.regions(obj.Initial, 'initial', true);
             regions.unsafe = obj.regions(obj.Unsafe, 'unsafe', false);
+            obj.checkIntervals(regions);
             todo = obj.selectConditions(opt.conditions);
             opt.clock = tic;
 
@@ -221,6 +222,42 @@ classdef NeuralCBF < handle
             end
             if isempty(obj.Controller) && obj.nU > 0
                 obj.requireAffine();
+            end
+        end
+
+        function checkIntervals(obj, regions)
+            % The functions given by the user must also give bounds on intervals.
+            % Some do not: norm of a CORA interval is one number, its largest value.
+            lb = obj.Domain.lb; ub = obj.Domain.ub;
+            if ~isempty(obj.Controller) && isempty(obj.C)
+                NeuralCBF.checkInterval(@(x) obj.Controller(x), lb, ub, 'The controller');
+            end
+            if obj.nU == 0
+                NeuralCBF.checkInterval(@(x) obj.f(x, zeros(0, 1)), lb, ub, 'The dynamics');
+            elseif isempty(obj.Controller)
+                u = obj.InputSet.center;
+                NeuralCBF.checkInterval(@(x) obj.f(x, u), lb, ub, 'The dynamics');
+            else
+                n = numel(lb);                        % the input is an interval too
+                if isempty(obj.InputSet)
+                    ulb = -ones(obj.nU, 1); uub = -ulb;
+                else
+                    ulb = obj.InputSet.lb; uub = obj.InputSet.ub;
+                end
+                NeuralCBF.checkInterval(@(z) obj.f(z(1:n), z(n + (1:obj.nU))), ...
+                    [lb; ulb], [ub; uub], 'The dynamics');
+            end
+            if isa(obj.Alpha, 'function_handle')
+                NeuralCBF.checkInterval(obj.Alpha, -1, 1, 'Alpha');
+            end
+            for name = {'initial', 'unsafe'}
+                parts = regions.(name{1});
+                for i = 1:size(parts, 1)
+                    if ~isempty(parts{i, 3})
+                        NeuralCBF.checkInterval(parts{i, 3}, parts{i, 1}, parts{i, 2}, ...
+                            ['The ' name{1} ' region']);
+                    end
+                end
             end
         end
 
@@ -548,6 +585,14 @@ classdef NeuralCBF < handle
         end
 
         function x = derivativeViolation(obj, X, lb, ub)
+            if obj.E.hasKinks()
+                % The slope used on a kink need not be a limit of nearby gradients,
+                % and box centres and faces often lie on one: stay just inside.
+                w = ub - lb;
+                lb = lb + 1e-3 * (0.5 + 0.5 * rand(size(lb))) .* w;
+                ub = ub - 1e-3 * (0.5 + 0.5 * rand(size(ub))) .* w;
+                X = min(max(X + 1e-3 * (rand(size(X)) - 0.5) .* w, lb), ub);
+            end
             if isempty(obj.Alpha)                     % look near the boundary
                 X = obj.toBoundary(X, lb, ub);
             end
@@ -745,6 +790,25 @@ classdef NeuralCBF < handle
     end
 
     methods (Static, Access = private)
+
+        function checkInterval(F, lb, ub, name)
+            % Error if F(box) does not contain F at random points of the box
+            for i = 1:3
+                a = lb + rand(size(lb)) .* (ub - lb); b = lb + rand(size(lb)) .* (ub - lb);
+                a_ = min(a, b); b_ = max(a, b);
+                [lo, hi] = NeuralCBF.ends(F(interval(a_, b_)), []);
+                for j = 1:10
+                    y = F(a_ + rand(size(a_)) .* (b_ - a_));
+                    y = double(y(:));
+                    tol = 1e-9 * (1 + abs(y));
+                    if any(y < lo - tol | y > hi + tol)
+                        error(['%s cannot be bounded: evaluated on an interval, it does ' ...
+                            'not contain its values at points inside. norm is a common ' ...
+                            'cause, write sqrt(sum(x.^2)) instead'], name);
+                    end
+                end
+            end
+        end
 
         function [lo, hi] = ends(I, n)
             % Bounds of a CORA interval or of a constant

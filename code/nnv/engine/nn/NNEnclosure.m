@@ -88,6 +88,11 @@ classdef NNEnclosure
             end
         end
 
+        function tf = hasKinks(obj)
+            % Whether the gradient jumps somewhere (ReLU, LeakyReLU, KAN)
+            tf = any(cellfun(@(s) any(strcmp(s.type, {'relu', 'kan'})), obj.steps));
+        end
+
         function [y, J] = valueAndJacobian(obj, X)
             % Concrete values at the points X (nIn x N): y is nOut x N and J is
             % nOut x nIn x N. At a kink J is the derivative from one side.

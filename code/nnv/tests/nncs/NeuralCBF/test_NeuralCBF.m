@@ -126,6 +126,35 @@ r = cbf.verify(struct('conditions', {{'initial', 'unsafe', 'derivative'}}));
 assert(r.conditions.initial.result == 1 && r.conditions.unsafe.result == 1, r.summary);
 assert(r.conditions.derivative.result == 0, r.summary);
 
+%% Test 13: Functions without interval bounds are refused
+% norm of a CORA interval is a number, the largest norm in the box. The disc would
+% shrink to the boxes that lie inside it, and h = 0.33 - x1 looks safe.
+c = [0.53; 0.41];
+h = NN({FullyConnectedLayer([-1 0], 0.33)});
+cbf = NeuralCBF(h, @(x) -x, Box([-1; -1], [1; 1]));
+cbf.Unsafe = @(x) sqrt((x(1) - c(1))^2 + (x(2) - c(2))^2) - 0.3;
+opt = struct('conditions', {{'unsafe'}}, 'samples', 0);
+assert(cbf.verify(opt).result == 0);
+cbf.Unsafe = @(x) norm(x - c) - 0.3;
+assertFails(@() cbf.verify(opt));
+cbf = NeuralCBF(h, @(x) [0.9 - norm(x); -x(2)], Box([-1; -1], [1; 1]));
+assertFails(@() cbf.verify(struct('conditions', {{'derivative'}})));
+% constant components are numbers and exact
+cbf = NeuralCBF(h, @(x) [-1; -x(2)], Box([-1; -1], [1; 1]));
+assert(cbf.verify(struct('conditions', {{'derivative'}})).result == 1);
+
+%% Test 14: No counterexample from the slope at a kink
+% h = x1 - x2 + 0.1 written with ReLUs, dh/dt = 0.5 + 4*x2^2 > 0. With slope 0 for
+% every ReLU at the origin, the derivative there would come out negative.
+h = NN({FullyConnectedLayer([1 0; -1 0; 0 1], [0; 0; 5]), ReluLayer('relu'), ...
+        FullyConnectedLayer([1 -1 -1], 5.1)});
+cbf = NeuralCBF(h, @(x) [2 + 4*x(2)^2; 1.5], Box([-1; -1], [1; 1]));
+for alpha = {1, []}
+    cbf.Alpha = alpha{1};
+    r = cbf.verify(struct('conditions', {{'derivative'}}, 'maxBoxes', 300));
+    assert(r.result ~= 0, r.summary);
+end
+
 function assertFails(f)
     failed = false;
     try

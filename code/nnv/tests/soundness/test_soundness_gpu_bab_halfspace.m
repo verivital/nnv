@@ -58,4 +58,24 @@ Hu = [HalfSpace([1 0], med1), HalfSpace([-1 0], -(max1 + 100))];
 [v5, ~] = gpu_bab_halfspace_verify(net, lb, ub, struct('Hg', Hu), opts);
 assert(~strcmp(v5, 'robust'), 'CARDINAL: robust on a union that the reachable set enters (-150)');
 
+%% Test 6: the search must not depend on whether a bias is part of its FC layer or a layer of its own
+% R2026b folds an ONNX MatMul + Add into one FC layer, R2026a keeps the Add as a scaling layer.
+rng(5); n6 = [3 12 12 1]; joined = {}; split = {};
+for k = 1:3
+    W6 = randn(n6(k+1), n6(k)) / sqrt(n6(k)); b6 = 0.3 * randn(n6(k+1), 1);
+    joined{end+1} = FullyConnectedLayer(W6, b6); %#ok<SAGROW>
+    split{end+1} = FullyConnectedLayer(W6, zeros(n6(k+1), 1)); %#ok<SAGROW>
+    split{end+1} = ElementwiseAffineLayer(ones(n6(k+1), 1), b6, true, true); %#ok<SAGROW>
+    if k < 3, joined{end+1} = ReluLayer(); split{end+1} = ReluLayer(); end %#ok<SAGROW>
+end
+netJ = NN(joined); netS = NN(split); l6 = -ones(3,1); u6 = ones(3,1); y6 = zeros(1, 4000);
+for k = 1:4000, y6(k) = netJ.evaluate(l6 + (u6-l6).*rand(3,1)); end
+for gap = [0.02 0.1 0.3]
+    p6 = struct('Hg', HalfSpace(1, min(y6) - gap * (max(y6) - min(y6))));
+    [vJ, iJ] = gpu_bab_halfspace_verify(netJ, l6, u6, p6, opts);
+    [vS, iS] = gpu_bab_halfspace_verify(netS, l6, u6, p6, opts);
+    fprintf('gap %.2f: joined %s (%d nodes), split %s (%d nodes)\n', gap, vJ, iJ.nodes, vS, iS.nodes);
+    assert(~strcmp(vJ, 'skip') && strcmp(vJ, vS) && iJ.nodes == iS.nodes, 'bias layout changed the search');
+end
+
 disp('test_soundness_gpu_bab_halfspace: all sections passed');

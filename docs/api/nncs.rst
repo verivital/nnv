@@ -103,3 +103,39 @@ NNCS Composition
    [reachSets, simTraces, controlTraces] = nncs.reach(reachPRM)
 
 where ``reachPRM`` contains: ``init_set``, ``ref_input``, ``numSteps``, ``reachMethod``, ``numCores``
+
+Neural Control Barrier Functions
+--------------------------------
+
+NeuralCBF
+^^^^^^^^^
+
+Proves or refutes the conditions of a control barrier function given by a neural
+network, for control-affine dynamics x' = f(x) + g(x)u.
+
+.. code-block:: matlab
+
+   cbf = NeuralCBF(barrier, dynamics, domain)
+   result = cbf.verify()
+   result = cbf.verify(options)
+
+``barrier`` is an ``NN`` with one output, ``dynamics`` a function handle
+``@(x)`` or ``@(x, u)`` or a ``NonLinearODE``, and ``domain`` a ``Box``.
+
+**Key Properties:** ``InputSet``, ``Controller``, ``Initial``, ``Unsafe``,
+``Alpha``, ``SafeWhen``, ``Band``
+
+**Options:** ``conditions``, ``maxBoxes``, ``timeout``, ``samples``
+
+**Result:** ``result`` (1 = verified, 0 = refuted, 2 = unknown), ``conditions``,
+``summary``. See :doc:`/examples/neural-cbf`.
+
+NNEnclosure
+^^^^^^^^^^^
+
+Certified bounds of the value and the Jacobian of a sequential network over a box.
+
+.. code-block:: matlab
+
+   B = NNEnclosure(net).bounds(lb, ub)       % B.lb, B.ub, B.jacLb, B.jacUb
+   B = NNEnclosure(net).bounds(lb, ub, V)    % also B.dirLb, B.dirUb: Jacobian * V

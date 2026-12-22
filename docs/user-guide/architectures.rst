@@ -4,7 +4,7 @@ Supported Architectures & Layers
 .. rst-class:: lead
 
    NNV supports verification of 10+ neural network architecture types
-   through a unified ``NN`` class and 48 individual layer types.
+   through a unified ``NN`` class and 49 individual layer types.
 
 ----
 
@@ -45,6 +45,9 @@ Network Types
    * - 3D / Volumetric CNN
      - Conv3D for medical images and video classification
      - VolumeStar
+   * - Kolmogorov-Arnold (KAN)
+     - B-spline functions on the edges, see :doc:`/examples/kan`
+     - Star
    * - Time-Dependent NN
      - Variable-length sequence verification
      - Star (union over time horizons)
@@ -62,7 +65,7 @@ Items in **bold** were introduced in NNV3.
    * - Feature
      - Supported (NNV 1.0, NNV 2.0, NNV3)
    * - Network Types
-     - FFNN, CNN, NeuralODE, SSNN, RNN, **GNN**, **TDNN**, **3D CNN**
+     - FFNN, CNN, NeuralODE, SSNN, RNN, **GNN**, **TDNN**, **3D CNN**, **KAN**
    * - Layers
      - MaxPool, Conv, BN, AvgPool, FC, MaxUnpool, TC, DC, NODE, **GCN**, **GINE**, **Conv3D**
    * - Activations
@@ -76,7 +79,7 @@ Items in **bold** were introduced in NNV3.
    * - Visualization
      - Exact and over-approximate reachable sets
    * - Verification
-     - Safety, Robustness, VNNLIB, **Fairness**, **Weight Perturbation**, **Probabilistic**
+     - Safety, Robustness, VNNLIB, **Fairness**, **Weight Perturbation**, **Probabilistic**, **Neural CBF**
    * - Miscellaneous
      - Parallel computing, counterexample generation, ONNX, **CI/CD**
 
@@ -371,7 +374,7 @@ The ``GNN`` class handles graph neural networks with adjacency-based message pas
 Layer Reference
 ---------------
 
-NNV implements 48 layer types organized into the following categories.
+NNV implements 49 layer types organized into the following categories.
 
 Input Layers
 ^^^^^^^^^^^^
@@ -480,6 +483,18 @@ Activation Layers
      - Softmax for classification output
    * - ``ActivationFunctionLayer``
      - Base class for custom activation functions
+
+Kolmogorov-Arnold Layers
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Layer
+     - Description
+   * - ``KANLayer(coefs, grid, order, base)``
+     - B-spline edges with optional SiLU branch, see :doc:`/examples/kan`
 
 Normalization Layers
 ^^^^^^^^^^^^^^^^^^^^

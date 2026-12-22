@@ -16,7 +16,7 @@ User Guide
       :link-type: doc
       :class-card: sd-border-0 sd-shadow-sm
 
-      All supported network types, 48 layer types, the NN and GNN classes,
+      All supported network types, 49 layer types, the NN and GNN classes,
       and model loading utilities.
 
    .. grid-item-card:: Set Representations

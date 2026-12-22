@@ -99,6 +99,10 @@ until S covers more than half of the predicates; then solve the full LP
 
 **Why this is exact.** Leaving rows out can only lower the minimum, so the result is always a sound bound. If the other predicates can be filled in, the solution is feasible for the full LP, so the minimum is also attained there. For the rows of a relaxation filling in always works: the earlier predicates are feasible, so the neuron's input lies within the bounds that the relaxation was built with, and some value satisfies its rows. Input half-spaces and exact splits can cut the star, and the predicates involved then join the cone.
 
+**Many bounds at once.** A layer needs one or two bounds per neuron, and a small LP takes MATLAB little longer to solve than to set up. `lp_mins` therefore puts many cones side by side in one sparse LP. They share no variables, so the solution contains the minimum of each. All range queries of the set classes use it.
+
+**Ties in max pooling.** Max pooling asks with a feasibility LP whether one pixel can exceed another. If the largest difference is exactly zero, for instance between two pixels that a ReLU sets to zero, the solver's tolerance decides. Both answers are sound, but they lead to different relaxations, so bounds after max pooling can differ from those of the full LP in either direction.
+
 A dense network has cones that cover everything, and its LPs are solved as before. `examples/NN/ConeLP/cone_lp_benchmark.m` compares run time and bounds with the full LP.
 
 ## References

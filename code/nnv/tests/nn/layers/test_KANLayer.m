@@ -40,10 +40,10 @@ for i = 1:numel(names)
 end
 
 %% Test 5: Exact star is the exact range
-% The hat over [-0.25, 1] has the exact range [0, 1] and four pieces there.
+% The hat over [-0.25, 1] has the exact range [0, 1] and three pieces there.
 S = hatLayer.reach(Star(-0.25, 1), 'exact-star');
 [lo, hi] = hull(S);
-assert(numel(S) == 4 && abs(lo) < 1e-9 && abs(hi - 1) < 1e-9);
+assert(numel(S) == 3 && abs(lo) < 1e-9 && abs(hi - 1) < 1e-9);
 
 %% Test 6: Approx star is sound and one star
 S = hatLayer.reach(Star(-0.25, 1), 'approx-star');

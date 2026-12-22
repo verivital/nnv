@@ -56,6 +56,7 @@ classdef NeuralCBF < handle
         f = [];                   % dynamics as @(x, u)
         nU = 0;                   % number of inputs
         sgn = 1;
+        linear = true;            % option bounds
     end
 
     properties (Constant, Hidden)
@@ -84,6 +85,9 @@ classdef NeuralCBF < handle
             %   maxBoxes    budget of boxes per condition and region, default 1e5
             %   timeout     seconds for the whole call, default 300
             %   samples     random points tried per region, default 1000
+            %   bounds      'linear' (default) also bounds each condition as a whole
+            %               by a linear function of the state where the simpler
+            %               'interval' bounds do not decide it
             % @result: struct with
             %   result      1 = verified, 0 = refuted, 2 = unknown, over the
             %               conditions that were checked
@@ -93,7 +97,8 @@ classdef NeuralCBF < handle
             if nargin < 2
                 options = struct;
             end
-            opt = struct('conditions', {{}}, 'maxBoxes', 1e5, 'timeout', 300, 'samples', 1000);
+            opt = struct('conditions', {{}}, 'maxBoxes', 1e5, 'timeout', 300, ...
+                'samples', 1000, 'bounds', 'linear');
             names = fieldnames(options);
             for i = 1:numel(names)
                 if ~isfield(opt, names{i})
@@ -102,6 +107,10 @@ classdef NeuralCBF < handle
                 end
                 opt.(names{i}) = options.(names{i});
             end
+            if ~any(strcmp(opt.bounds, {'linear', 'interval'}))
+                error('Option bounds must be linear or interval');
+            end
+            obj.linear = strcmp(opt.bounds, 'linear');
             obj.prepare();
             regions.initial = obj.regions(obj.Initial, 'initial', true);
             regions.unsafe = obj.regions(obj.Unsafe, 'unsafe', false);
@@ -388,6 +397,65 @@ classdef NeuralCBF < handle
             if isnan(m)
                 m = -inf;
             end
+            if obj.linear && ~(m > 0)
+                m = max(m, obj.linearMargin(lb, ub, hl, hu));
+            end
+        end
+
+        function m = linearMargin(obj, lb, ub, hl, hu)
+            % Bound the whole condition by one linear function of x, whose error is
+            % quadratic in the box. With F(x) = Fc + A*(x - c) + e,
+            %   J*F = J*Fc + (J*A)*(x - c) + J*e.
+            m = -inf;
+            c = 0.5 * (lb + ub); r = max(ub - c, c - lb);
+            try
+                x = DualInterval.variable(lb, ub);
+                if obj.nU == 0
+                    u = zeros(0, 1); uc = u;
+                elseif isempty(obj.Controller)
+                    u = obj.bestInput(c); uc = u;     % valid for the whole box
+                elseif ~isempty(obj.C)
+                    B = obj.C.bounds(lb, ub);
+                    u = DualInterval(interval(B.lb, B.ub), B.jacLb, B.jacUb);
+                    uc = obj.pointControl(c);
+                else
+                    u = obj.Controller(x); uc = obj.pointControl(c);
+                end
+                F = obj.f(x, u);
+                if ~isa(F, 'DualInterval') || size(F.lo, 1) ~= numel(c)
+                    return
+                end
+            catch
+                return                                % no derivative rule
+            end
+            [Fl, Fu] = NeuralCBF.ends(obj.f(interval(c, c), uc), numel(c));
+            Fc = 0.5 * (Fl + Fu);
+            A = 0.5 * (F.lo + F.hi);
+            err = max(F.hi - A, A - F.lo) * r + (Fu - Fl) + 1e-13 * (1 + abs(Fc));
+            if ~all(isfinite([A(:); err; Fc]))
+                return
+            end
+            a = 0;
+            if isnumeric(obj.Alpha) && ~isempty(obj.Alpha)
+                a = obj.Alpha;
+            end
+            s = obj.sgn;
+            [p, q, B] = obj.E.linearBounds(lb, ub, [A Fc], [s*a s; -s 0; s 0]);
+            [Dl, Du] = obj.orient(B.dirLb(1:end-1), B.dirUb(1:end-1));
+            mid = 0.5 * (Dl + Du);
+            rad = max(Du - mid, mid - Dl) + 1e-13 * (1 + abs(mid));
+            off = q(1) - rad * r - max(abs(B.jacLb), abs(B.jacUb)) * err;
+            if isa(obj.Alpha, 'function_handle')
+                off = off + obj.alphaLower(hl, hu);
+            end
+            % the condition only has to hold where -h - Band <= 0
+            m = NeuralCBF.minimumOnBox(p(1, :) + mid, off, r, p(2, :), q(2) - obj.Band);
+            if isempty(obj.Alpha)                     % and where h <= 0
+                m = max(m, NeuralCBF.minimumOnBox(p(1, :) + mid, off, r, p(3, :), q(3)));
+            end
+            if isnan(m)
+                m = -inf;
+            end
         end
 
         function a = alphaLower(obj, lo, hi)
@@ -423,6 +491,11 @@ classdef NeuralCBF < handle
                 end
             end
             [lo, hi] = obj.barrierRange(lb, ub);
+            if obj.linear && ((side > 0 && lo < 0) || (side < 0 && hi >= 0))
+                [p, q] = obj.E.linearBounds(lb, ub, zeros(numel(lb), 1), [side*obj.sgn 0]);
+                m = NeuralCBF.minimumOnBox(p, q, 0.5 * (ub - lb) .* (1 + eps));
+                if side > 0, lo = max(lo, m); else, hi = min(hi, -m); end
+            end
             if side > 0
                 m = lo;
                 if m >= 0
@@ -640,6 +713,33 @@ classdef NeuralCBF < handle
             end
             out.margin = worst;
             out.time = toc(t0);
+        end
+
+    end
+
+    methods (Static, Hidden)
+
+        function m = minimumOnBox(p, q, r, g, k)
+            % Lower bound of min p*y + q over |y| <= r, subject to g*y + k <= 0
+            % @p, @g: 1 x n, @r: n x 1. inf if no y meets the constraint.
+            %
+            % For beta >= 0, min p*y + q + beta*(g*y + k) is a lower bound. It is
+            % concave and piecewise linear in beta, so one of its breakpoints is best.
+            m = q - abs(p) * r;
+            if nargin < 4
+                return
+            end
+            size_ = abs(k) + abs(g) * r;
+            if k - abs(g) * r > 64 * eps * size_
+                m = inf;
+                return
+            end
+            beta = -p ./ g;
+            beta = beta(isfinite(beta) & beta > 0);
+            for t = beta
+                v = q + t * k - abs(p + t * g) * r;
+                m = max(m, v - 64 * eps * (abs(q) + abs(p) * r + t * size_));
+            end
         end
 
     end

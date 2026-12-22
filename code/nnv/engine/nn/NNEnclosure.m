@@ -124,13 +124,52 @@ classdef NNEnclosure
             end
         end
 
-        function B = bounds(obj, lb, ub, V)
+        function [p, q, B] = linearBounds(obj, lb, ub, V, Q)
+            % Linear lower bounds of the output and its derivative along a direction,
+            % for networks with one output
+            % @V: nIn x k directions, the last one is the direction v
+            % @Q: K x 2, one row [a b] per bound
+            % @p, @q: K x nIn and K x 1, for all lb <= x <= ub with centre c,
+            %     a*h(x) + b*J(x)*v >= p*(x - c) + q
+            % @B: result of bounds(lb, ub, V)
+            %
+            % One CROWN pass goes backwards through the network and its derivative
+            % together, so that value, derivative and state stay correlated.
+            if obj.nOut ~= 1
+                error('Linear bounds need a network with one output');
+            end
+            [B, trace] = obj.bounds(lb, ub, V);
+            Lz = Q(:, 1); Lt = Q(:, 2);           % coefficients of value and derivative
+            q = zeros(size(Q, 1), 1); size_ = 1;
+            for i = numel(obj.steps):-1:1
+                s = obj.steps{i};
+                [a, b, tl, tu] = trace{i, :};
+                switch s.type
+                    case 'linear'
+                        off = Lz * s.b;
+                        Lz = Lz * s.W; Lt = Lt * s.W;
+                    case 'kan'
+                        [Lz, Lt, off] = NNEnclosure.backKAN(s.spline, a, b, tl, tu, Lz, Lt);
+                    otherwise
+                        [Lz, Lt, off] = NNEnclosure.backActivation(s, a, b, tl, tu, Lz, Lt);
+                end
+                q = q + off;
+                size_ = size_ + abs(off) + abs(Lz) * max(abs(a), abs(b)) ...
+                    + abs(Lt) * max(abs(tl), abs(tu));
+            end
+            q = q + Lz * (0.5 * (lb + ub)) + Lt * V(:, end) - 64 * eps * size_;
+            p = Lz;
+        end
+
+        function [B, trace] = bounds(obj, lb, ub, V)
             % Bounds over the box lb <= x <= ub (nIn x 1 each)
             % @V: optional nIn x k matrix of directions
             % @B: struct with
             %     lb, ub          nOut x 1    values
             %     jacLb, jacUb    nOut x nIn  Jacobian
             %     dirLb, dirUb    nOut x k    Jacobian times V
+            % @trace: bounds at the input of every layer: values, and derivatives
+            %     along the last direction
             if nargin < 4
                 V = zeros(obj.nIn, 0);
             end
@@ -140,8 +179,12 @@ classdef NNEnclosure
             a = lb; b = ub;
             Jl = [eye(n), V]; Ju = Jl;                % derivatives, then directions
             c = V; R = zeros(n, k); G = zeros(n, k, 0);  % J*V = c + G*e +- R, |e| <= 1
+            trace = cell(numel(obj.steps), 4);
             for i = 1:numel(obj.steps)
                 s = obj.steps{i};
+                if nargout > 1
+                    trace(i, :) = {a, b, Jl(:, end), Ju(:, end)};
+                end
                 bound = max(abs(Jl(:, n+1:end)), abs(Ju(:, n+1:end)));
                 switch s.type
                     case 'linear'
@@ -305,6 +348,85 @@ classdef NNEnclosure
                     rad(:, p) = abs(sp.base(:, p)) * 0.5 * (hi - lo);
                 end
             end
+        end
+
+    end
+
+    methods (Static, Access = private) % backward pass
+
+        function [Lz2, Lt2, off] = backActivation(s, a, b, tl, tu, Lz, Lt)
+            % Lower bound of Lz*f(y) + Lt*(f'(y).*t) that is linear in y and t
+            [dl, du] = NNEnclosure.slopeRange(s, a, b);
+            if strcmp(s.type, 'relu')
+                x = [a, min(max(0, a), b), b];        % exact at the kink and the ends
+                [slope, lo, hi] = NNEnclosure.lines(x, NNEnclosure.value(s, x), 0);
+                [Lz2, off] = NNEnclosure.lower(Lz, slope', lo, hi);
+                g1 = Lt .* dl'; g2 = Lt .* du';
+                [Lt2, o] = NNEnclosure.bilinear(min(g1, g2), max(g1, g2), tl', tu');
+                off = off + sum(o, 2);
+                return
+            end
+            switch s.type                             % second and third derivative
+                case 'tanh',    M = [0.77 2.0];
+                case 'sigmoid', M = [0.0963 0.125];
+                case 'silu',    M = [0.5 0.52];
+            end
+            x = a + (b - a) .* linspace(0, 1, 17);
+            h = (b - a) / 16;
+            [slope, lo, hi] = NNEnclosure.lines(x, NNEnclosure.value(s, x), M(1) * h.^2 / 8);
+            [Lz2, off] = NNEnclosure.lower(Lz, slope', lo, hi);
+            % McCormick planes around the centre for the product f'(y).*t
+            [slope, lo, hi] = NNEnclosure.lines(x, NNEnclosure.slope(s, x), M(2) * h.^2 / 8);
+            d = 0.5 * (dl + du); t = 0.5 * (tl + tu);
+            [p, o] = NNEnclosure.lower(Lt .* t', slope', lo, hi);
+            Lz2 = Lz2 + p;
+            off = off + o - Lt * (d .* t) - abs(Lt) * (0.25 * (du - dl) .* (tu - tl));
+            Lt2 = Lt .* d';
+        end
+
+        function [Lz2, Lt2, off] = backKAN(sp, a, b, tl, tu, Lz, Lt)
+            [slope, lo, hi] = sp.relax(a, b);
+            Lz2 = Lz * slope;
+            off = sum(max(Lz, 0) * lo + min(Lz, 0) * hi, 2);
+            [dl, du] = sp.derivativeRange(a, b);
+            if sp.order == 1                          % slopes jump at the knots
+                [mid, rad, half] = NNEnclosure.edgeSlopes(sp, a, b, dl, du);
+                g = Lt * mid; h = abs(Lt * half);
+                [Lt2, o] = NNEnclosure.bilinear(g - h, g + h, tl', tu');
+                off = off + sum(o - (abs(Lt) * rad) .* max(abs(tl), abs(tu))', 2);
+                return
+            end
+            [slope, lo, hi] = sp.relaxDerivative(a, b);
+            d = 0.5 * (dl + du); t = 0.5 * (tl + tu)'; r = 0.5 * (tu - tl)';
+            Lz2 = Lz2 + (Lt * slope) .* t;
+            low = max(Lt, 0) * lo + min(Lt, 0) * hi;
+            high = max(Lt, 0) * hi + min(Lt, 0) * lo;
+            Lt2 = Lt * d;
+            off = off + sum(max(t, 0) .* low + min(t, 0) .* high ...
+                - Lt2 .* t - (abs(Lt) * (0.5 * (du - dl))) .* r, 2);
+        end
+
+        function [slope, lo, hi] = lines(x, y, margin)
+            % Chord slope and offsets: slope*x + lo <= f <= slope*x + hi
+            slope = (y(:, end) - y(:, 1)) ./ (x(:, end) - x(:, 1));
+            slope(~isfinite(slope)) = 0;
+            e = y - slope .* x;
+            pad = margin + 64 * eps * (1 + max(abs(y), [], 2));
+            lo = min(e, [], 2) - pad; hi = max(e, [], 2) + pad;
+        end
+
+        function [p, off] = lower(L, slope, lo, hi)
+            % Lower bound of L*f from two parallel lines around each entry of f
+            p = L .* slope;
+            off = max(L, 0) * lo + min(L, 0) * hi;
+        end
+
+        function [s, off] = bilinear(gl, gu, tl, tu)
+            % Line below g*t for all g in [gl, gu]: the chord of min(gl*t, gu*t)
+            left = min(gl .* tl, gu .* tl); right = min(gl .* tu, gu .* tu);
+            s = (right - left) ./ (tu - tl);
+            s(repmat(tu - tl <= 1e-12 * (1 + abs(tl) + abs(tu)), size(gl, 1), 1)) = 0;
+            off = min(left - s .* tl, right - s .* tu);
         end
 
     end

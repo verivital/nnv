@@ -143,6 +143,17 @@ classdef KANSpline
             offHi(affine) = intercept(affine);
         end
 
+        function [slope, offLo, offHi] = relaxDerivative(obj, lb, ub)
+            % Two parallel lines around the derivative of every edge:
+            %   slope*x + offLo <= phi'(x) <= slope*x + offHi
+            slope = zeros(obj.nOut, obj.nIn);
+            if any(ub(:) > lb(:))
+                slope = (obj.slopes(ub(:)) - obj.slopes(lb(:))) ./ (ub(:) - lb(:))';
+                slope(~isfinite(slope)) = 0;          % any slope is sound
+            end
+            [offLo, offHi] = obj.extremes(lb, ub, 1, slope);
+        end
+
         function [left, right, shared] = slopesAtKnot(obj, lb, ub)
             % Spline slopes on both sides of a knot, for order-1 splines.
             % shared(p) is true if exactly one knot lies inside [lb(p), ub(p)].

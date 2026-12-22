@@ -54,6 +54,10 @@ for i = 1:numel(fs)
     end
 end
 
+x = DualInterval.variable([-1; 0], [1; 2]);          % one value per expression
+assert(isequal(size(x.lo), [2 2]) && isequal(size(x.lo, 1), 2) && length(x) == 2);
+assert(isequal(size(x(1)), [1 1]) && isequal(size([x(end); 1]), [2 1]));
+
 %% Test 5: minimum over a box with a linear constraint
 for t = 1:30
     p = randn(1, 3); g = randn(1, 3); q = randn; k = randn; r = rand(3, 1);

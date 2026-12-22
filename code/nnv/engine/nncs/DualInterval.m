@@ -37,8 +37,8 @@ classdef DualInterval
             obj.v = v; obj.lo = lo - pad; obj.hi = hi + pad;
         end
 
-        function m = numel(obj, varargin)
-            m = size(obj.lo, 1);
+        function n = numArgumentsFromSubscript(~, ~, ~)
+            n = 1;                                    % one object, whatever its length
         end
 
         function m = length(obj)
@@ -106,7 +106,7 @@ classdef DualInterval
             if isnumeric(x) && ~isscalar(x)
                 P = max(x, 0); N = min(x, 0);
                 z = DualInterval(x * y.v, P*y.lo + N*y.hi, P*y.hi + N*y.lo);
-            elseif numel(x) == 1 || numel(y) == 1
+            elseif length(x) == 1 || length(y) == 1
                 z = times(x, y);
             else
                 error('No derivative rule for this product');
@@ -123,7 +123,7 @@ classdef DualInterval
         end
 
         function z = mrdivide(x, y)
-            if numel(y) ~= 1
+            if length(y) ~= 1
                 error('No derivative rule for this quotient');
             end
             z = rdivide(x, y);
@@ -141,7 +141,7 @@ classdef DualInterval
         end
 
         function z = mpower(x, k)
-            if numel(x) ~= 1
+            if length(x) ~= 1
                 error('No derivative rule for a matrix power');
             end
             z = power(x, k);

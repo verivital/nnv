@@ -256,6 +256,8 @@ NNV3 introduces major new verification capabilities:
 - **Probabilistic Verification**: Scalable conformal prediction-based analysis for intractable networks
 - **Time-Dependent Networks**: Variable-length time series verification
 - **Malware Detection Benchmark**: New cybersecurity verification domain
+- **KAN**: Exact and approximate star reachability for Kolmogorov-Arnold networks ([guide](https://verivital.github.io/nnv/examples/kan.html))
+- **Neural CBFs**: Verification of control barrier functions given by MLPs or KANs ([guide](https://verivital.github.io/nnv/examples/neural-cbf.html))
 
 See [README_NNV3_CONTRIBUTIONS.md](README_NNV3_CONTRIBUTIONS.md) for technical details, or the [NNV3 Summary](https://verivital.github.io/nnv/nnv3.html) on the documentation site.
 

@@ -29,7 +29,7 @@ Directory Structure
    ├── nn/                    # Neural network classes
    │   ├── NN.m               # Main unified NN class
    │   ├── GNN.m              # Graph neural network class
-   │   ├── layers/            # 48 layer type implementations
+   │   ├── layers/            # 49 layer type implementations
    │   │   ├── FullyConnectedLayer.m    # Canonical affine layer (~650 lines)
    │   │   ├── ReluLayer.m              # ReLU with exact/approx reachability
    │   │   ├── Conv2DLayer.m            # 2D convolution

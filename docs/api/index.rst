@@ -40,7 +40,7 @@ API Reference
       :link-type: doc
       :class-card: sd-border-0 sd-shadow-sm
 
-      All 48 layer types: constructors, evaluate, and reach signatures
+      All 49 layer types: constructors, evaluate, and reach signatures
       grouped by category.
 
    .. grid-item-card:: Control Systems

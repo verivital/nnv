@@ -34,6 +34,8 @@ NNV 3.0 Feature Papers
 Architecture-Specific Papers
 -----------------------------
 
+- B. Wooding, T.T. Johnson, **"Formal Verification of Kolmogorov-Arnold Networks"**, ICLR 2027.
+
 - H.-D. Tran, S. Bak, W. Xiang, T.T. Johnson, **"Towards Verification of Large Convolutional Neural Networks Using ImageStars"**, CAV 2020.
 
 - S. Bak, H.-D. Tran, K. Hobbs, T.T. Johnson, **"Improved Geometric Path Enumeration for Verifying ReLU Neural Networks"**, CAV 2020.

@@ -63,6 +63,21 @@ classdef test_exact_whitelist_soundness < matlab.unittest.TestCase
                 'MaxPool exact-star reach OVER-APPROXIMATES');
         end
 
+        function test_piecewise_affine_kan_is_exact(testCase)
+            % A KANLayer is exact only for order 1 without SiLU branch.
+            net = NN({ReluLayer('r')}, []);
+            coef = zeros(1, 1, 5); coef(1, 1, 3) = 1; grid = -1.5:0.5:1.5;
+            L = KANLayer(coef, grid, 1);                     % a hat around 0
+            testCase.verifyTrue(net.layer_reach_is_exact(L));
+            RS = L.reach(Star(-0.25, 1), 'exact-star'); a = inf; b = -inf;
+            for k = 1:numel(RS)
+                [lo, hi] = RS(k).getRanges; a = min(a, lo); b = max(b, hi);
+            end
+            testCase.verifyEqual([a b], [0 1], 'AbsTol', 1e-6);
+            testCase.verifyFalse(net.layer_reach_is_exact(KANLayer(coef, grid, 1, 1)), ...
+                'a KAN with a SiLU branch is relaxed');
+        end
+
         function test_whitelisted_affine_are_included(testCase)
             % Affine layers are exact by construction (Star.affineMap) -- only
             % their inclusion is pinned (a regression that drops them would only

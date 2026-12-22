@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "MATLAB release (e.g. R2026a, R2024b)"
+        description: "MATLAB release (e.g. R2026a, R2024b). Pull requests always run R2026a and R2026b"
         type: string
         default: "R2026a"
       num_shards:
@@ -58,6 +58,8 @@ jobs:
     outputs:
       shards: ${{ steps.gen.outputs.shards }}
       n: ${{ steps.gen.outputs.n }}
+      # one release for a manual run, both current releases otherwise (the ONNX importer differs between them)
+      releases: ${{ github.event.inputs.release && format('["{0}"]', github.event.inputs.release) || '["R2026a", "R2026b"]' }}
     steps:
       - uses: actions/checkout@v4
       - name: Force-rebuild install caches (delete existing entries; the matrix below repopulates)
@@ -100,11 +102,16 @@ jobs:
   # Failures are recorded (not hard-failed here); the report job gates the build.
   standard:
     needs: prepare
-    name: tests ${{ matrix.shard }}/${{ needs.prepare.outputs.n }}
+    name: tests ${{ matrix.release }} ${{ matrix.shard }}/${{ needs.prepare.outputs.n }}
     runs-on: ubuntu-latest
+    env:
+      MATLAB_RELEASE: ${{ matrix.release }}
     strategy:
       fail-fast: false
+      # more jobs at once get slower runners (see the note on the shard count above)
+      max-parallel: 11
       matrix:
+        release: ${{ fromJSON(needs.prepare.outputs.releases) }}
         shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +139,8 @@ jobs:
         uses: matlab-actions/setup-matlab@v3
         with:
           release: ${{ env.MATLAB_RELEASE }}
-          cache: true
+          # only the first release is cached: one MATLAB is about 5 GB and the repository cache holds 10 GB
+          cache: ${{ matrix.release == fromJSON(needs.prepare.outputs.releases)[0] }}
           products: >
             Computer_Vision_Toolbox
             Control_System_Toolbox
@@ -150,7 +158,8 @@ jobs:
         uses: matlab-actions/setup-matlab@v3
         with:
           release: ${{ env.MATLAB_RELEASE }}
-          cache: true
+          # only the first release is cached: one MATLAB is about 5 GB and the repository cache holds 10 GB
+          cache: ${{ matrix.release == fromJSON(needs.prepare.outputs.releases)[0] }}
           products: >
             Computer_Vision_Toolbox
             Control_System_Toolbox
@@ -208,7 +217,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: results-standard-shard-${{ matrix.shard }}
+          name: results-standard-${{ matrix.release }}-shard-${{ matrix.shard }}
           path: code/nnv/test-results-ci/*
           if-no-files-found: ignore
 
@@ -216,15 +225,20 @@ jobs:
   # known-WIP (ci_allowed_failures.txt) vs new regressions, flags crashes; GATES the build
   # (red only on new failures or crashes). Always runs, even if shards crashed.
   report:
-    needs: standard
+    needs: [prepare, standard]
     if: always()
+    name: report ${{ matrix.release }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.prepare.outputs.releases) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: ci-artifacts
-          pattern: results-standard-shard-*
+          pattern: results-standard-${{ matrix.release }}-shard-*
           merge-multiple: true
       - name: Aggregate shard results
         run: python3 code/nnv/tests/ci_report.py ci-artifacts --allowed code/nnv/tests/ci_allowed_failures.txt

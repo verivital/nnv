@@ -47,6 +47,7 @@ function [status, info] = gpu_bab_relu_split_batched(ops, x_lb, x_ub, trueLabel,
     alphaIter   = i_get(opts, 'alphaIter', 0);      % alpha-CROWN slope-opt iters per node bound (0 = off; FC + conv/DAG)
     alphaLr     = i_get(opts, 'alphaLr', 0.2);
     betaIter    = i_get(opts, 'betaIter', 0);       % beta-CROWN split-dual iters (>0 -> JOINT alpha+beta; FC + conv/DAG via TIER-2)
+    sharedSlopes = i_get(opts, 'sharedSlopes', false); % FC-only nets: bound the nodes like DAG nets, with the root's alpha slopes and BaBSR scores
     betaFrontier = i_get(opts, 'betaFrontier', 8);  % TIER-2: undec nodes per autodiff alpha+beta chunk (small; OOMs past ~8 on cifar)
     % SANITIZE betaFrontier: it is used as a colon step (1:betaFrontier:nu0) and to slice undec, and it
     % is reachable from an env override (NNV_CONV_BETA_FRONTIER -> str2double -> NaN on a bad value). A
@@ -294,7 +295,7 @@ function [status, info] = gpu_bab_relu_split_batched(ops, x_lb, x_ub, trueLabel,
         tProf(1) = tProf(1) + toc(tS); tS = tic;
 
         % bound the popped batch (reusing the tight root bounds, clamped per node, if rootTight)
-        [margins, preL, preU, infeas, scoreC, bsf] = i_bound_batch(ops, reluIdx, x_lb, x_ub, C, precision, fixc, B, rootBounds, alphaIter, alphaLr, betaIter, alphaRoot, vmag);
+        [margins, preL, preU, infeas, scoreC, bsf] = i_bound_batch(ops, reluIdx, x_lb, x_ub, C, precision, fixc, B, rootBounds, alphaIter, alphaLr, betaIter, alphaRoot, vmag, sharedSlopes);
         if ~bsf, info.soundFP32 = false; end   % M3b: downgrade if a batch used a non-sound-FP32 (alpha) path
         if ~isempty(dbgD), wait(dbgD); end
         tProf(2) = tProf(2) + toc(tS); tS = tic;
@@ -463,7 +464,7 @@ function ok = i_certify_dis(margins, gOff, rowGroups, marginSlack)
 end
 
 % ------------------------------------------------------------------------------------
-function [margins, preL, preU, infeasible, scoreCell, soundFP32] = i_bound_batch(ops, reluIdx, x_lb, x_ub, C, precision, fixc, B, rootBounds, alphaIter, alphaLr, betaIter, alphaRoot, vmag)
+function [margins, preL, preU, infeasible, scoreCell, soundFP32] = i_bound_batch(ops, reluIdx, x_lb, x_ub, C, precision, fixc, B, rootBounds, alphaIter, alphaLr, betaIter, alphaRoot, vmag, sharedSlopes)
 % Bound B frontier nodes (B <= maxFrontier) in one batched CROWN call. The backward CROWN
 % (pagemtimes) runs on-device; margins and the per-relu pre-activation bounds are gathered to
 % host (small) for the verdict + split-neuron selection. infeasible(j) is true when node j's
@@ -480,13 +481,15 @@ function [margins, preL, preU, infeasible, scoreCell, soundFP32] = i_bound_batch
     if nargin < 12 || isempty(betaIter), betaIter = 0; end
     if nargin < 13, alphaRoot = {}; end
     if nargin < 14, vmag = {}; end                    % SOUND-FP32 (M3b): double vmag majorant (root)
+    if nargin < 15, sharedSlopes = false; end
     LB = repmat(x_lb, 1, B); UB = repmat(x_ub, 1, B);
     % DAG nets (conv/normaffine/avgpool/add): with AMORTIZED root slopes (alphaRoot) bound the whole
     % frontier via spec_dag (fixed slopes, NO autodiff -> large frontier, the cifar memory fix);
     % else per-node alpha_dag (alpha+beta, autodiff -> small frontier) when alphaIter/betaIter>0;
     % else min-area spec_dag. FC-only alpha_fix/alpha_beta mis-bound conv/add (fail-open) -> never
     % used for DAG. All sound (alpha in [0,1], beta>=0).
-    isDAG = any(cellfun(@(o) any(strcmp(o.type, {'conv','normaffine','avgpool','add','concat','product'})), ops));
+    % sharedSlopes sends FC-only nets the same way (spec_dag and alpha_dag cover affine/relu too).
+    isDAG = sharedSlopes || any(cellfun(@(o) any(strcmp(o.type, {'conv','normaffine','avgpool','add','concat','product'})), ops));
     sc = {}; sf = false;                              % per-relu BaBSR score (dim_k x B); sf = spec_dag was sound-FP32
     % SOUND-FP32 (M3b): the spec_dag branches thread `vmag` -> sound-widened margins + return their
     % soundFP32 flag. The alpha_dag/alpha_beta/alpha_fix branches have NO derr -> NOT sound-FP32 (sf

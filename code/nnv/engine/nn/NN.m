@@ -608,6 +608,8 @@ classdef NN < handle
                 tf = ~L.isActiveOp();                       % inert (dropout/identity) is exact
             elseif isa(L, 'SoftmaxLayer')
                 tf = isprop(L, 'IsFinalLayer') && L.IsFinalLayer;  % final softmax = identity
+            elseif isa(L, 'KANLayer')
+                tf = L.isPiecewiseAffine();                % order 1, no SiLU branch
             else
                 tf = false;                                % unknown / nonlinear -> over-approx (sound)
             end

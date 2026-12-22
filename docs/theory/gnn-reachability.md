@@ -32,6 +32,10 @@ where $S, R \in \{0,1\}^{M \times N}$ are the source and target incidence matric
 
 The key distinction from GCN is that GINE explicitly uses edge information (e.g., line impedances in power grids), enabling verification under joint node and edge perturbations.
 
+## Bounds per Node
+
+After $k$ message-passing layers a node depends only on its $k$-hop neighborhood. NNV uses this in every LP over a GraphStar, with the same bounds as the full LP. See [Cone LPs](star-reachability.md#cone-lps).
+
 ## GraphStar Sets
 
 ### Definition

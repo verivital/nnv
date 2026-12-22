@@ -2159,7 +2159,9 @@ function [net,nnvnet,needReshape,reachOptionsList,inputSize,inputFormat,nRand,fa
             S = load(p, 'C'); C = S.C;
             wmsg = lastwarn;
             clear restoreWarn;                            % success path: restore immediately
-            if contains(wmsg,'Default objects will be substituted') || contains(wmsg,'Unable to load instances of class')
+            % lastwarn is the LAST of several warnings and its wording depends on the release: 'Default objects will
+            % be substituted', 'A default object has been substituted', 'While loading an object of class dlnetwork'.
+            if contains(wmsg, {'substituted', 'Unable to load', 'While loading an object of class'})
                 error('netcache:degraded','custom-layer +package missing -> re-import (%s)', wmsg);
             end
             % TYPE-VALIDITY guard (soundness): a silent dlnetwork.loadobj failure can substitute a plain

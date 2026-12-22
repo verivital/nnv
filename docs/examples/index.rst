@@ -94,6 +94,21 @@ Repository Folder Structure
       ACC, AEBS, Inverted Pendulum, DC-DC Buck converter --
       closed-loop safety verification.
 
+   .. grid-item-card:: Kolmogorov-Arnold Networks
+      :link: kan
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Reachable sets and robustness of networks with learned splines on
+      their edges.
+
+   .. grid-item-card:: Neural Barrier Functions
+      :link: neural-cbf
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Prove or refute control barrier functions given by MLPs or KANs.
+
    .. grid-item-card:: Malware Detection
       :link: malware
       :link-type: doc
@@ -145,6 +160,8 @@ Repository Folder Structure
    neural-odes
    rnn
    nncs
+   kan
+   neural-cbf
    malware
    medical-imaging
    weight-perturbation

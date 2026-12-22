@@ -92,9 +92,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
           restore-keys: |
-            nnv-tbxmanager-${{ runner.os }}-
+            nnv-tbxmanager-v2-${{ runner.os }}-
 
       - name: Run regression tests
         uses: matlab-actions/run-command@v2
@@ -134,11 +134,11 @@ jobs:
             end
 
       - name: Save NNV tbxmanager cache (only a COMPLETE install, only on a miss)
-        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/toolboxes/sedumi/**') != ''
+        if: always() && steps.tbxcache.outputs.cache-hit != 'true' && hashFiles('code/nnv/tbxmanager/packages/sedumi/**') != ''
         uses: actions/cache/save@v4
         with:
           path: code/nnv/tbxmanager
-          key: nnv-tbxmanager-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
+          key: nnv-tbxmanager-v2-${{ runner.os }}-${{ hashFiles('code/nnv/install.m') }}
 
       - name: Upload test results
         if: always()

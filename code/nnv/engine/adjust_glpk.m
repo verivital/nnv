@@ -14,47 +14,46 @@ function adjust_glpk()
     % Note: This is typically called automatically by install.m
 
     try
-        % Determine platform
+        % Locate glpk.m: tbxmanager v2 layout, then v1 layout, then the MATLAB path.
         arch = computer('arch');  % 'glnxa64', 'win64', 'maci64', or 'maca64'
-
-        % Construct platform-specific path
-        glpk_base = fullfile('..', 'tbxmanager', 'toolboxes', 'glpkmex', '1.0', arch);
-        glpk_folder = sprintf('glpkmex_1_0_%s', arch);
-        filename = fullfile(glpk_base, glpk_folder, 'glpk.m');
-
-        % Check if file exists
-        if ~isfile(filename)
-            fprintf('Note: glpkmex not found for platform %s\n', arch);
+        tbx_home = getenv('TBXMANAGER_HOME');
+        candidates = {};
+        if ~isempty(tbx_home)
+            candidates{end+1} = fullfile(tbx_home, 'packages', 'glpkmex', '1.0', 'glpk.m');
+        end
+        candidates{end+1} = fullfile(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'tbxmanager'), 'toolboxes', 'glpkmex', '1.0', arch, ...
+            sprintf('glpkmex_1_0_%s', arch), 'glpk.m');
+        candidates{end+1} = which('glpk');
+        filename = '';
+        for k = 1:numel(candidates)
+            if ~isempty(candidates{k}) && isfile(candidates{k})
+                filename = candidates{k};
+                break;
+            end
+        end
+        if isempty(filename)
+            fprintf('Note: glpkmex not found for platform %s (may not be needed)\n', arch);
             return;
         end
 
-        % Read the file
-        fid = fopen(filename);
-        if fid == -1
-            fprintf('Warning: Could not open %s\n', filename);
-            return;
+        % Comment out 'clear glpkcc;' by matching the line, not a fixed line number.
+        lines = splitlines(string(fileread(filename)));
+        hit = ~cellfun(@isempty, regexp(cellstr(lines), '^\s*clear\s+glpkcc\s*;?\s*$', 'once'));
+        if ~any(hit)
+            return;  % already adjusted, or a glpk.m without the statement
         end
-        cac = textscan(fid, '%s', 'Delimiter', '\n', 'whitespace', '');
-        fclose(fid);
-
-        % Write modified file
+        lines(hit) = "%clear glpkcc;";
         fid = fopen(filename, 'w');
         if fid == -1
             fprintf('Warning: Could not write to %s\n', filename);
             return;
         end
-
-        change_here = 372;  % Line with 'clear glpkcc;'
-        for jj = 1 : min(change_here-1, length(cac{1}))
-            fprintf(fid, '%s\n', cac{1}{jj});
-        end
-        fprintf(fid, '%s\n', '%clear glpkcc;');  % Comment out the clear statement
-        for jj = change_here+1 : length(cac{1})
-            fprintf(fid, '%s\n', cac{1}{jj});
+        fprintf(fid, '%s\n', lines(1:end-1));
+        if strlength(lines(end)) > 0
+            fprintf(fid, '%s\n', lines(end));
         end
         fclose(fid);
-
-        fprintf('Successfully adjusted glpk.m for platform %s\n', arch);
+        fprintf('Adjusted glpk.m (%s)\n', filename);
     catch ME
         fprintf('Warning: Could not adjust glpk.m: %s\n', ME.message);
     end

@@ -6,8 +6,8 @@
 
 - `QuickStart/` — Installation verification and first steps
 - `Tutorial/` — Beginner-friendly walkthroughs (NN, NNCS, SPIE medical imaging)
-- `NN/` — Advanced neural network examples (CNN, RNN, GNN, NeuralODE, BNN, medmnist)
-- `NNCS/` — Advanced control system examples (ACC, EmergencyBraking)
+- `NN/` — Advanced neural network examples (CNN, RNN, GNN, KAN, NeuralODE, BNN, medmnist)
+- `NNCS/` — Advanced control system examples (ACC, EmergencyBraking, NeuralCBF)
 - `Submission/` — Paper and competition reproduction code (ARCH-COMP, VNN-COMP, CAV, etc.)
 
 ## Quick Test

@@ -3,7 +3,7 @@
 The three-script contract for the VNN-COMP 2026 measurement harness (TUM repeatability
 site). Target image: Ubuntu + **MATLAB R2026a**. Recommended platform: **`m5.16xlarge`
 CPU** (NNV is CPU/LP/star-based; the large ViT/VGG/TinyImageNet nets need the RAM the GPU
-box lacks). See [`../../../../VNNCOMP2026_STRATEGY.md`](../../../../VNNCOMP2026_STRATEGY.md).
+box lacks). See [`dev_notes/VNNCOMP2026_STRATEGY.md`](../../../../../dev_notes/VNNCOMP2026_STRATEGY.md).
 
 - **`install_tool.sh v1`** — once per image: installs the ONNX/PyTorch converters (mpm)
   and runs NNV `install` so the tbxmanager toolboxes are warm (keeps per-instance

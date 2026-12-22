@@ -57,6 +57,32 @@ $$R_i^{\text{calib}} = \max\left(\frac{|y_i(1) - c(1)|}{\tau_1}, \ldots, \frac{|
 
 where $c \in \mathbb{R}^n$ is the center (average of training outputs) and $\tau_k$ are normalization factors computed from the training dataset. This score design yields a **hyper-rectangular reachable set** centered at $c$ with half-widths $\tau_k R_\ell^{\text{calib}}$.
 
+## Clopper-Pearson Certificates
+
+Conformal inference fixes the coverage and reports the confidence. The Clopper-Pearson method fixes the confidence and reports the coverage. It can also certify a yes/no property without a reachable set, which suits outputs such as labels, transcripts or images.
+
+Let $V$ be the probability that a random input violates a property. Draw $N$ inputs independently and count the $k$ that violate it. Then $k \sim \text{Bin}(N, V)$, and inverting the binomial tail gives
+
+$$\text{CP}^+(k, N, \beta) = \inf\{p : \Pr[\text{Bin}(N, p) \leq k] \leq \beta\}, \qquad \Pr[V > \text{CP}^+(k, N, \beta)] \leq \beta$$
+
+for every network and input distribution. A property is *certified* at tolerance $\tau$ when $\text{CP}^+(k, N, \beta) \leq \tau$. Otherwise the method abstains, which does not mean that the property fails. With $N = 1000$ and $\beta = 10^{-6}$, no violation gives a bound of $1.37\%$, and up to 20 violations still certify $\tau = 5\%$.
+
+For a reachable set, the property is "the output leaves the candidate set", where the candidate comes from separate draws. The result is the $\langle \epsilon, \ell, m \rangle$ guarantee above with $m = N$, $\ell = N - k$ and $\epsilon = \text{CP}^+(k, N, \beta)$, whose confidence is exactly $1 - \beta$.
+
+The guarantee needs independent draws, a property chosen before sampling, and an outcome that depends on its own draw alone. It speaks about the sampling distribution, not the worst case. The method follows Wooding and Johnson, "Roger? Probabilistic Certificates for Safety-Critical ATC Speech Recognition", TMLR 2026.
+
+## Scenario Approach
+
+The scenario approach bounds the risk of a decision made from random samples, such as the smallest box around the sampled outputs. The *risk* $V$ is the probability that a new sample contradicts the decision (a new output falls outside the box). The *complexity* $k$ is the size of the smallest group of samples that leads to the same decision. For $k < N$ let $t$ be the only root in $(0, 1)$ of
+
+$$\frac{\beta}{N} \sum_{i=k}^{N-1} \binom{i}{k} t^{i-k} = \binom{N}{k} t^{N-k}$$
+
+and set $\overline{\varepsilon}(k, N, \beta) = 1 - t$. Then $\Pr[V > \overline{\varepsilon}(k, N, \beta)] \leq \beta$ for every network and input distribution. An overestimate of $k$ still gives a valid bound.
+
+`reach_scenario` returns the smallest box around all $N$ outputs. It rests only on the samples that touch its faces, at most two per output, so no draws are held out for certification. `verify_scenario` certifies a property around one input region, where $k$ is the number of violating draws. A property fixed before sampling has a binomial count, and the Clopper-Pearson bound is then slightly tighter ($1.37\%$ instead of $1.65\%$ for no violation in 1000 draws at $\beta = 10^{-6}$).
+
+The bound is from Garatti and Campi, "Non-convex scenario optimization", Mathematical Programming 209, 2025.
+
 ## Scaling to Semantic Segmentation Networks
 
 ### The High-Dimensionality Challenge

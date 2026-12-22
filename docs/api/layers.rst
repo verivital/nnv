@@ -3,7 +3,7 @@ Layer Types
 
 .. rst-class:: lead
 
-   All 48 layer types supported by NNV. Every layer implements ``evaluate(x)``
+   All 49 layer types supported by NNV. Every layer implements ``evaluate(x)``
    for forward pass and ``reach(inputSet, method, ...)`` for reachability.
 
 ----
@@ -159,6 +159,23 @@ Activation Layers
    * - ``SoftmaxLayer``
      - ``SoftmaxLayer()``
      - Softmax for classification output
+
+Kolmogorov-Arnold Layers
+------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 30 40
+
+   * - Layer
+     - Constructor
+     - Notes
+   * - ``KANLayer``
+     - ``KANLayer(coefs, grid, order, baseWeights)``
+     - B-spline edges plus an optional SiLU branch. ``exact-star`` is exact for
+       order 1 without SiLU branch, all other cases are sound relaxations.
+       Options: ``SplitKnots``, ``MaxStars``, ``Tighten``. See
+       :doc:`/examples/kan`
 
 Normalization Layers
 --------------------

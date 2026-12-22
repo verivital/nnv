@@ -59,6 +59,14 @@ Theoretical Foundations
       Counterfactual fairness, individual fairness, and the
       Verified Fairness score.
 
+   .. grid-item-card:: KANs and Neural CBFs
+      :link: kan-cbf
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Certified spline bounds, shared branching, barrier conditions
+      and gradient bounds.
+
 .. toctree::
    :maxdepth: 2
    :hidden:
@@ -69,3 +77,4 @@ Theoretical Foundations
    gnn-reachability
    weight-perturbation
    fairness
+   kan-cbf

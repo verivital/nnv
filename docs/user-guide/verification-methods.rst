@@ -298,3 +298,38 @@ segmentation networks), NNV offers **conformal prediction-based verification**:
 
 See :doc:`conformal-prediction` for full setup and usage details, and
 :doc:`/theory/probabilistic` for the theoretical foundations.
+
+**Clopper-Pearson certificates** need no Python environment and no surrogate.
+They bound the probability that a random input violates a property:
+
+.. code-block:: matlab
+
+   X = Star(lb, ub);                     % sampled uniformly over its bounds
+   options = struct('numSamples', 1000, 'beta', 1e-6, 'tau', 0.05);
+
+   cert = verify_clopper_pearson(net, X, unsafe_region, options);
+   disp(cert.certified)
+   disp(cert.message)
+
+The property can be a ``HalfSpace``, an array of them, or any function of the
+output, such as ``@(y) y(label) < max(y)``. The input can also be a function
+handle that returns one random input, for other noise. The same bound certifies
+a reachable set:
+
+.. code-block:: matlab
+
+   [R, cert] = reach_clopper_pearson(net, X, struct('numSamples', 8000));
+
+A new output lies in ``R`` with probability at least ``cert.coverage``, with
+confidence ``cert.confidence``.
+
+The **scenario approach** certifies the smallest box around all samples without
+holding any of them out. It gives a tight set from a limited number of
+evaluations:
+
+.. code-block:: matlab
+
+   [R, cert] = reach_scenario(net, X, struct('numSamples', 4000));
+   disp(cert.message)
+
+``verify_scenario`` takes the arguments of ``verify_clopper_pearson``.

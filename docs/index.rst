@@ -29,10 +29,10 @@ NNV: Neural Network Verification Toolbox
       :class-card: sd-border-0 sd-shadow-sm
       :text-align: center
 
-      FFNNs, CNNs, RNNs, SSNNs, Neural ODEs, GNNs, Vision Transformers,
+      FFNNs, CNNs, RNNs, SSNNs, Neural ODEs, GNNs, KANs, Vision Transformers,
       BNNs, and Neural Network Control Systems.
 
-   .. grid-item-card:: 48 Layer Types
+   .. grid-item-card:: 49 Layer Types
       :class-card: sd-border-0 sd-shadow-sm
       :text-align: center
 
@@ -147,7 +147,7 @@ User Guide
       :link-type: doc
       :class-card: sd-border-0 sd-shadow-sm
 
-      All supported network types, 48 layer types, the NN and GNN classes,
+      All supported network types, 49 layer types, the NN and GNN classes,
       and model loading utilities.
 
    .. grid-item-card:: Set Representations
@@ -238,7 +238,7 @@ API Reference & Developer Guide
       :link-type: doc
       :class-card: sd-border-0 sd-shadow-sm
 
-      NN, GNN, Star, ImageStar, all 48 layers, NNCS classes,
+      NN, GNN, Star, ImageStar, all 49 layers, NNCS classes,
       utilities, and reachOptions -- complete function signatures.
 
 ----
@@ -295,6 +295,21 @@ Examples & Tutorials
 
       GCN and GINE on IEEE bus systems -- verifying neural power
       flow predictions.
+
+   .. grid-item-card:: Kolmogorov-Arnold Networks
+      :link: examples/kan
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Reachable sets and robustness of networks with learned splines on
+      their edges.
+
+   .. grid-item-card:: Neural Barrier Functions
+      :link: examples/neural-cbf
+      :link-type: doc
+      :class-card: sd-border-0 sd-shadow-sm
+
+      Prove or refute control barrier functions given by MLPs or KANs.
 
    .. grid-item-card:: More Examples
       :link: examples/index

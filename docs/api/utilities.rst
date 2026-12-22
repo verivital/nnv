@@ -46,10 +46,18 @@ LP Solving
 
 .. code-block:: matlab
 
-   [fval, exitflag] = lpsolver(f, A, b, Aeq, beq, lb, ub, solver, opts)
+   [fval, exitflag, x] = lpsolver(f, A, b, Aeq, beq, lb, ub, solver, opts)
 
 Unified LP interface supporting ``'linprog'``, ``'glpk'``, and ``'gurobi'``.
-Handles automatic fallback between solvers.
+Handles automatic fallback between solvers. Large LPs without equality constraints
+are first tried over the variables that ``f`` depends on (``cone_lp``), with the
+same result. Pass ``'full'`` as ``opts`` to solve the complete LP.
+
+.. code-block:: matlab
+
+   fval = lp_mins(F, A, b, lb, ub, lp_solver)
+
+Minimizes ``F(i, :)*x`` for every row ``i``, with many cone LPs per solver call.
 
 Diagnostics & Info
 ------------------
@@ -106,3 +114,15 @@ Probabilistic Verification
      - Compute required sample sizes for CP verification
    * - ``reachSet = Prob_reach(net, IS, reachOptions)``
      - Main probabilistic reachability driver
+   * - ``cert = verify_clopper_pearson(net, inputs, unsafe, options)``
+     - Bound the probability that a random input violates a property
+   * - ``[R, cert] = reach_clopper_pearson(net, inputs, options)``
+     - Probabilistic reachable set with a Clopper-Pearson certificate
+   * - ``cert = verify_scenario(net, inputs, unsafe, options)``
+     - Property certificate with the scenario bound
+   * - ``[R, cert] = reach_scenario(net, inputs, options)``
+     - Smallest box around all samples, certified by the scenario approach
+   * - ``p = scenario_upper(k, n, beta)``
+     - Scenario bound for complexity ``k`` and ``n`` samples
+   * - ``p = clopper_pearson_upper(k, n, beta)``
+     - Exact upper confidence limit for ``k`` violations in ``n`` draws

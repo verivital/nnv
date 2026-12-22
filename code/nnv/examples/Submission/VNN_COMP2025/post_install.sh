@@ -1,16 +1,20 @@
 cd ~/.matlab/R2024b_licenses
 
-curl --retry 100 --retry-connrefused -L -O https://www.dropbox.com/scl/fi/94gyrz1sdpiuvd7e8nc0r/LicenseTL.zip?rlkey=cbbrrkley11nnxd5r9mgrnkg1&st=4bx85clk&dl=0
-sleep 60
-ls -al
-
-unzip  *.zip*
+# The license is private, so this script does not contain its address. Set NNV_LICENSE_URL to a download link of a
+# zip file with license.lic before running it, or put license.lic into ~/.matlab/R2024b_licenses yourself.
+if [ -n "${NNV_LICENSE_URL:-}" ]; then
+  curl --retry 100 --retry-connrefused -L -o license.zip "$NNV_LICENSE_URL"
+  sleep 60
+  ls -al
+  unzip -o license.zip
+  rm license.zip
+else
+  echo "NNV_LICENSE_URL is not set -> using the license.lic that is already in $PWD, if there is one"
+fi
 
 ls -al
 
 cp -f license.lic /usr/local/matlab/licenses/
-
-rm *.zip*
 
 rm /usr/local/matlab/licenses/license_info.xml
 

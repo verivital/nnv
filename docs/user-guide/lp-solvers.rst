@@ -61,6 +61,11 @@ Performance Considerations
 - For ``approx-zono`` and ``abs-dom`` methods, LP solving is not required, making
   them faster regardless of solver choice
 
+- On graph networks and CNNs, NNV solves each LP over only the variables that the
+  output depends on. The bounds do not change and no option is needed; see
+  :doc:`/theory/star-reachability`. To compare with the full LP, run
+  ``setenv('NNV_CONE_LP', '0')``, and ``setenv('NNV_CONE_LP', '')`` to switch back
+
 Installing Gurobi
 ------------------
 

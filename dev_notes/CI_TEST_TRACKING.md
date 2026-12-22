@@ -4,9 +4,9 @@ Single source of truth for tests that **fail** (kept visible in CI, to be resolv
 **excluded** from the standard matrix CI (run elsewhere). Update this as tests are fixed.
 
 Machine-readable encodings (the actual gates):
-- **Allowed (failing-but-known) tests:** [`code/nnv/tests/ci_allowed_failures.txt`](code/nnv/tests/ci_allowed_failures.txt) — failures here are visible but do **not** red the build.
-- **Excluded tests:** the `gpuPatterns` / `anticipatedHeavyPatterns` / `confirmedCrashPatterns` lists in [`code/nnv/tests/run_shard.m`](code/nnv/tests/run_shard.m).
-- The **report job** ([`ci_report.py`](code/nnv/tests/ci_report.py)) prints these every run and reds the build only on **NEW** failures or crashes.
+- **Allowed (failing-but-known) tests:** [`code/nnv/tests/ci_allowed_failures.txt`](../code/nnv/tests/ci_allowed_failures.txt) — failures here are visible but do **not** red the build.
+- **Excluded tests:** the `gpuPatterns` / `anticipatedHeavyPatterns` / `confirmedCrashPatterns` lists in [`code/nnv/tests/run_shard.m`](../code/nnv/tests/run_shard.m).
+- The **report job** ([`ci_report.py`](../code/nnv/tests/ci_report.py)) prints these every run and reds the build only on **NEW** failures or crashes.
 
 _Last updated 2026-06-08 (CI green: 947/949 pass; Linux-duration-balanced shards + infra-flake
 retries on setup-matlab & run-command; raw-logs-API hang diagnosis — see §E)._

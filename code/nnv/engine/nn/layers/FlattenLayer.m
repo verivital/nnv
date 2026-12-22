@@ -136,6 +136,8 @@ classdef FlattenLayer < handle
                 else
                     error('Invalid input.');
                 end 
+            elseif strcmp(obj.Type, 'nnet.onnx.layer.Flatten3dInto2dLayer') && length(n) <= 4
+                flatten_im = FlattenLayer.flatten_volume(image);
             elseif strcmp(obj.Type, 'nnet.onnx.layer.FlattenLayer') || strcmp(obj.Type, 'nnet.onnx.layer.FlattenInto2dLayer') || strcmp(obj.Type, 'nnet.onnx.layer.Flatten3dInto2dLayer')
                 % C-style flatten
                 if length(n) == 2
@@ -187,6 +189,14 @@ classdef FlattenLayer < handle
                 N = in_set.height*in_set.width*in_set.depth*in_set.numChannel;
                 n = in_set.numPred;
                 V(:, in_set.numPred + 1) = zeros(N, 1, 'like', in_set.V);        
+                % The flatten types for images read a volume [H W D] with one
+                % channel as an image [H W C]: another element order.
+                if in_set.numChannel == 1 && in_set.depth > 1 && ...
+                        any(strcmp(obj.Type, {'nnet.onnx.layer.FlattenInto2dLayer', 'nnet.onnx.layer.FlattenLayer'}))
+                    error('FlattenLayer:volumeNeedsVolumeType', ...
+                        ['The type %s flattens images. A volume with one channel ' ...
+                        'needs nnet.onnx.layer.Flatten3dInto2dLayer.'], obj.Type);
+                end
                 for i=1:n+1
                     V(:,i) = obj.evaluate(in_set.V(:,:,:,:,i));
                 end
@@ -386,6 +396,16 @@ classdef FlattenLayer < handle
     
     
     methods(Static)
+
+        function flat = flatten_volume(volume)
+            % C-style flatten of one volume [H W D C], the order of ONNX.
+            % MATLAB drops a trailing dimension of size 1, so a volume with
+            % one channel is an array [H W D]. It must not be read as an
+            % image [H W C], which has another element order. The layer that
+            % the importer creates (Flatten3dInto2dLayer) uses this order too.
+            flat = reshape(permute(volume, [3 2 1 4]), 1, 1, []);
+        end
+
         % parsing method
         
         function L = parse(layer)

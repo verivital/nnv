@@ -52,10 +52,15 @@ echo "SD=$SD  NNV_ROOT=$NNV_ROOT  REQ=$REQ ($([ -f "$REQ" ] && echo present || e
 # ---- 1) LICENSE (first: the MATLAB install in step 3 needs a licensed MATLAB) ----
 echo "=== [1] LICENSE ==="
 mkdir -p ~/.matlab/R2026a_licenses; cd ~/.matlab/R2026a_licenses
-# MAC-locked R2026a license (HOSTID 02e1e896fadb == ENI eni-0b11771dfe21b94ee; exp 30-may-2027). URL QUOTED;
-# bounded retry/time so a network problem fails fast instead of hanging (was --retry 100).
-curl --retry 5 --retry-delay 3 --max-time 180 -fL -o license.lic "https://www.dropbox.com/scl/fi/w5jgddmf3qm5znjw67ajm/matlab-license-vnncomp2026-nnv.lic?rlkey=z3wnimbad4ykjyde95yhq7ik3&st=2oc64st3&dl=1"
-echo "curl rc=$?"; sleep 2; ls -al license.lic 2>&1 | sed 's/^/  /'; echo "license head:"; head -3 license.lic 2>&1 | sed 's/^/  /'
+# The license is host-locked and private, so this script does not contain its address. Set NNV_LICENSE_URL to a
+# download link before running it, or put license.lic into ~/.matlab/R2026a_licenses yourself.
+# Bounded retry/time so a network problem fails fast instead of hanging.
+if [ -n "${NNV_LICENSE_URL:-}" ]; then
+  curl --retry 5 --retry-delay 3 --max-time 180 -fsSL -o license.lic "$NNV_LICENSE_URL"; echo "curl rc=$?"
+else
+  echo "NNV_LICENSE_URL is not set -> using the license.lic that is already in $PWD, if there is one"
+fi
+sleep 2; ls -al license.lic 2>&1 | sed 's/^/  /'; echo "license head:"; head -3 license.lic 2>&1 | sed 's/^/  /'
 if [ ! -s license.lic ] || ! grep -qE 'INCREMENT|MathWorks license|SERVER|DAEMON' license.lic; then echo "ERROR: license download failed/invalid"; fi
 sudo mkdir -p "$MLROOT/licenses"
 sudo cp -f license.lic "$MLROOT/licenses/" && echo "license copied to $MLROOT/licenses/" || echo "ERROR: license cp failed"

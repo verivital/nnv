@@ -38,4 +38,4 @@ Then in MATLAB: `net = load_nnv_from_mat('<model.nnv.mat>')`.
   **not** committed (regenerate with the commands above; `load_manifest_net`
   errors with regeneration instructions when one is missing).
 - Provenance: copied into the repo from the workspace `tools/onnx2nnv_python/`
-  to make the PR self-contained (per `PR_MERGE_READINESS_PLAN.md` §2).
+  to make the PR self-contained (per `dev_notes/PR_MERGE_READINESS_PLAN.md` §2).

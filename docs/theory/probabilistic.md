@@ -57,6 +57,20 @@ $$R_i^{\text{calib}} = \max\left(\frac{|y_i(1) - c(1)|}{\tau_1}, \ldots, \frac{|
 
 where $c \in \mathbb{R}^n$ is the center (average of training outputs) and $\tau_k$ are normalization factors computed from the training dataset. This score design yields a **hyper-rectangular reachable set** centered at $c$ with half-widths $\tau_k R_\ell^{\text{calib}}$.
 
+## Clopper-Pearson Certificates
+
+Conformal inference fixes the coverage and reports the confidence. The Clopper-Pearson method fixes the confidence and reports the coverage. It can also certify a yes/no property without a reachable set, which suits outputs such as labels, transcripts or images.
+
+Let $V$ be the probability that a random input violates a property. Draw $N$ inputs independently and count the $k$ that violate it. Then $k \sim \text{Bin}(N, V)$, and inverting the binomial tail gives
+
+$$\text{CP}^+(k, N, \beta) = \inf\{p : \Pr[\text{Bin}(N, p) \leq k] \leq \beta\}, \qquad \Pr[V > \text{CP}^+(k, N, \beta)] \leq \beta$$
+
+for every network and input distribution. A property is *certified* at tolerance $\tau$ when $\text{CP}^+(k, N, \beta) \leq \tau$. Otherwise the method abstains, which does not mean that the property fails. With $N = 1000$ and $\beta = 10^{-6}$, no violation gives a bound of $1.37\%$, and up to 20 violations still certify $\tau = 5\%$.
+
+For a reachable set, the property is "the output leaves the candidate set", where the candidate comes from separate draws. The result is the $\langle \epsilon, \ell, m \rangle$ guarantee above with $m = N$, $\ell = N - k$ and $\epsilon = \text{CP}^+(k, N, \beta)$, whose confidence is exactly $1 - \beta$.
+
+The guarantee needs independent draws, a property chosen before sampling, and an outcome that depends on its own draw alone. It speaks about the sampling distribution, not the worst case. The method follows Wooding and Johnson, "Roger? Probabilistic Certificates for Safety-Critical ATC Speech Recognition", TMLR 2026.
+
 ## Scaling to Semantic Segmentation Networks
 
 ### The High-Dimensionality Challenge

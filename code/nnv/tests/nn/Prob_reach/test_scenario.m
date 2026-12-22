@@ -74,3 +74,23 @@ for seed = 1:100
     bad = bad + (1 - (B.ub - B.lb) > cert.bound);
 end
 assert(bad <= 10);
+
+%% Test 10: a box needs finite outputs
+refused = false;
+try
+    reach_scenario(@(x) x*(x > 0.5)/(x > 0.5), Star(0, 1), struct('numSamples', 200, 'seed', 0));
+catch err
+    refused = ~isempty(strfind(err.message, 'finite'));
+end
+assert(refused);
+
+%% Test 11: a box is not certified with the draws that built it
+beta = 0.1; failures = 0;
+for seed = 1:40
+    opts = struct('numSamples', 40, 'beta', beta, 'seed', seed);
+    opts.candidate = getBox(reach_scenario(@(x) x, Star([0; 0], [1; 1]), opts));
+    risk = 1 - prod(opts.candidate.ub - opts.candidate.lb);
+    [~, c] = reach_clopper_pearson(@(x) x, Star([0; 0], [1; 1]), opts);
+    failures = failures + (risk > c.bound);
+end
+assert(failures <= 12);

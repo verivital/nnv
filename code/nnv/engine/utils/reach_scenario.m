@@ -36,7 +36,7 @@ function [R, cert] = reach_scenario(net, inputs, options)
         options = struct;
     end
     options = prob_options(options);
-    restore = prob_seed(options.seed); %#ok<NASGU> restores the generator on exit
+    restore = prob_seed(options.seed, 4); %#ok<NASGU> restores the generator on exit
     if ~isa(inputs, 'function_handle')
         [xl, xu] = prob_input_bounds(inputs);
         inputs = @() xl + (xu - xl).*rand(size(xl));
@@ -47,6 +47,10 @@ function [R, cert] = reach_scenario(net, inputs, options)
     Y = [y zeros(numel(y), n - 1)];
     for i = 2:n
         Y(:, i) = prob_draw(net, inputs);
+    end
+    if ~all(isfinite(Y(:)))
+        error(['The network returned NaN or infinite outputs, so no finite box contains them. ' ...
+            'Use verify_scenario, which counts NaN as a violation.']);
     end
     lb = min(Y, [], 2);
     ub = max(Y, [], 2);
@@ -65,8 +69,8 @@ function [R, cert] = reach_scenario(net, inputs, options)
     cert.coverage = 1 - cert.bound;
     cert.confidence = 1 - options.beta;
     cert.message = sprintf(['With confidence 1 - %g, a new output lies in the set with ' ...
-        'probability at least %.2f%% (%d samples, %d on its faces)'], ...
-        options.beta, 100*cert.coverage, n, k);
+        'probability at least %s%% (%d samples, %d on its faces)'], ...
+        options.beta, coverage_text(cert.bound), n, k);
 end
 
 function k = support_size(onFace)
@@ -78,4 +82,10 @@ function k = support_size(onFace)
         onFace = onFace(~onFace(:, i), :);
         k = k + 1;
     end
+end
+
+function s = coverage_text(bound)
+% Percentage of 1 - bound, never above it
+    up = prob_percent(bound);
+    s = sprintf('%.*f', numel(up) - find(up == '.'), 100 - str2double(up));
 end

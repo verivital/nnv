@@ -139,3 +139,5 @@ Certified bounds of the value and the Jacobian of a sequential network over a bo
 
    B = NNEnclosure(net).bounds(lb, ub)       % B.lb, B.ub, B.jacLb, B.jacUb
    B = NNEnclosure(net).bounds(lb, ub, V)    % also B.dirLb, B.dirUb: Jacobian * V
+   [p, q] = NNEnclosure(net).linearBounds(lb, ub, v, [a b])
+   % a*h(x) + b*J(x)*v >= p*(x - c) + q on the box with centre c

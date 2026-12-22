@@ -121,6 +121,26 @@ contributes one symbol $e_i \in [-1, 1]$, shared by all later uses of that unit.
 KAN layer of order 1, the edges leaving an input share the symbol. The remainder is
 multiplied by $[J]$ and vanishes with the box.
 
+**The condition as a whole.** The bounds above treat the gradient and the vector field
+separately. Where they do not decide a box, NNV bounds the whole left-hand side of the
+derivative condition by one linear function of $x$ (option `bounds = 'linear'`, the
+default), as bound-propagation verifiers do for the output of a network:
+
+1. *Vector field.* Interval forward differentiation of the user's function
+   (`DualInterval`) gives $F(x) = F(c) + A(x - c) + e$ with $|e| = O(r^2)$ for a box of
+   radius $r$.
+2. *Barrier and its derivative.* A CROWN backward pass runs through $h$ and through
+   $J(x)F(c)$ together. The derivative along $F(c)$ passes an activation $\sigma$ as
+   $\sigma'(y)\,t$, a product that is bounded by McCormick planes and by lines around
+   $\sigma'$. This is the symbolic derivative propagation of Hu et al.
+3. *Constraint.* The condition is only required where $h(x) \ge -\varepsilon$. As in
+   beta-CROWN, a multiplier $\beta \ge 0$ adds this constraint to the bound. The result
+   is concave and piecewise linear in $\beta$, so NNV tries every breakpoint and takes
+   the exact maximum.
+
+If the dynamics use a function without a derivative rule, such as `abs`, only the
+separate bounds are used.
+
 **Best input.** Two choices are tried and the better bound counts: the input that is
 best at the centre of the box, applied to the whole box, and the input that is best
 for each gradient, with $\sup_u v \cdot u = v \cdot u_c + \sum_j |v_j|\, r_j$ for an input box
@@ -128,3 +148,10 @@ with centre $u_c$ and radius $r$.
 
 **Counterexamples.** Candidate states are evaluated directly, without bounds, and
 only a state that violates the condition there is reported.
+
+## References
+
+- H. Hu, Y. Yang, T. Wei, C. Liu, "Verification of Neural Control Barrier Functions with Symbolic Derivative Bounds Propagation," CoRL 2024, PMLR 270
+- N. Vertovec, F. B. Mathiesen, T. Badings, L. Laurenti, A. Abate, "Scalable Verification of Neural Control Barrier Functions Using Linear Bound Propagation," L4DC 2026, PMLR 331
+- S. Wang et al., "Beta-CROWN: Efficient Bound Propagation with Per-neuron Split Constraints for Neural Network Robustness Verification," NeurIPS 2021
+- H. Zhang, J. Wu, Y. Vorobeychik, A. Clark, "Exact Verification of ReLU Neural Control Barrier Functions," NeurIPS 2023

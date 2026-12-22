@@ -53,6 +53,15 @@ plant can be passed directly.
 Supported layers: `FullyConnectedLayer`, `ReluLayer`, `LeakyReluLayer`, `TanhLayer`,
 `SigmoidLayer`, `SiLULayer` and `KANLayer`, connected one after another.
 
+## Choosing the bounds
+
+By default, `cbf.verify()` also bounds each condition as a whole by a linear function of
+the state, in the style of CROWN. `cbf.verify(struct('bounds', 'interval'))` bounds the
+gradient and the dynamics separately. That is cheaper per box but needs more boxes. Both
+are sound and gave the same verdicts on all 15 benchmark problems. With a controller in
+the loop, the linear bounds need about a third of the boxes for most barriers. With two
+states, run times are similar.
+
 ## Limits of the guarantee
 
 - The search splits the domain, so its cost grows quickly with the number of states.

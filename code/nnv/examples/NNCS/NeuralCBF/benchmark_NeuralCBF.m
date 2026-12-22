@@ -1,9 +1,10 @@
-function T = benchmark_NeuralCBF(plants, barriers)
-% T = benchmark_NeuralCBF(plants, barriers)
+function T = benchmark_NeuralCBF(plants, barriers, bounds)
+% T = benchmark_NeuralCBF(plants, barriers, bounds)
 %
 % Verify five barrier architectures on two plants with the same call.
 %   plants:   subset of {'pendulum', 'van_der_pol'}
 %   barriers: subset of {'tanh', 'silu', 'relu', 'kan_cubic', 'kan_pwl'}
+%   bounds:   'linear' (default) or 'interval', see NeuralCBF.verify
 %   T:        table with verdict, failed conditions, boxes and time
 %
 % Every verdict is checked against 40,000 states evaluated without bounds. The
@@ -14,6 +15,9 @@ function T = benchmark_NeuralCBF(plants, barriers)
     end
     if nargin < 2
         barriers = {'tanh', 'silu', 'relu', 'kan_cubic', 'kan_pwl'};
+    end
+    if nargin < 3
+        bounds = 'linear';
     end
     word = {'REFUTED', 'VERIFIED', 'UNKNOWN'};
     rows = cell(0, 7);
@@ -39,7 +43,7 @@ function T = benchmark_NeuralCBF(plants, barriers)
                 o = 0.9 * b;
                 cbf.Unsafe = {Box([o; -b], [b; b]), Box([-b; -b], [-o; b]), ...
                               Box([-b; o], [b; b]), Box([-b; -b], [b; -o])};
-                t = tic; res = cbf.verify(); t = toc(t);
+                t = tic; res = cbf.verify(struct('bounds', bounds)); t = toc(t);
                 check(net, f, modes{m, 2}, plants{p}, b, res);
                 names = fieldnames(res.conditions);
                 failed = names(cellfun(@(c) res.conditions.(c).result ~= 1, names));

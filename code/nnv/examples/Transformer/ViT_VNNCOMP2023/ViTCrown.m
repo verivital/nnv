@@ -233,7 +233,7 @@ end
                 switch op.type
                     case {'input','relu','concat'}              % no rounding
                     case {'exp','reciprocal'}                   % relative: stays positive
-                        cl{k} = cl{k}*(1 - ViTCrown.ROUND); cu{k} = cu{k}*(1 + ViTCrown.ROUND);
+                        cl{k} = cl{k}*(1 - ViTCrown.ROUND); cu{k} = cu{k}*(1 + ViTCrown.ROUND) + realmin;
                     case 'affine'                               % per side, so that a sum of
                         al = abs(cl{op.in}); au = abs(cu{op.in});   % positive terms stays positive
                         cl{k} = cl{k} - ViTCrown.ROUND*(ViTCrown.weigh(Wp, al) + ViTCrown.weigh(Wn, au) + abs(op.b));
@@ -326,10 +326,11 @@ end
                         Lam{op.in} = ViTCrown.addco(Lam{op.in}, Lp.*slo.' + Ln.*sup.');
                         bL = bL + Lp*ilo + Ln*iup;
                     case 'reciprocal'
-                        % 1/x convex on x>0: lower tangent at m, upper chord. If x is not
-                        % known to be positive, the bound is lost: opSize and err are Inf.
+                        % 1/x convex on x>0: lower tangent at m, upper chord. The bound is
+                        % lost where opSize is Inf: x not known to be positive, or m.^2 or
+                        % l.*u outside the range of double.
                         l = cl{op.in}; u = cu{op.in}; m = (l+u)/2;
-                        lost = ~(l > 0); l(lost) = 1; u(lost) = 1; m(lost) = 1;
+                        lost = isinf(ViTCrown.opSize(op, cl, cu)); l(lost) = 1; u(lost) = 1; m(lost) = 1;
                         slo = -1./(m.^2); ilo = 2./m;                   % lower tangent
                         sup = -1./(l.*u); iup = 1./l - sup.*l;          % upper chord
                         Lp = max(L,0); Ln = min(L,0);
@@ -402,7 +403,8 @@ end
                 case 'exp'                        % slopes, contact points and values
                     s = 4*exp(cu{op.in}).*(1 + m{1});
                 case 'reciprocal'
-                    l = cl{op.in}; s = 4./l.*(1 + m{1}./l); s(~(l > 0)) = Inf;
+                    l = cl{op.in}; s = 4./l.*(1 + m{1}./l);
+                    s(~(l > 1e-150 & cu{op.in} < 1e150)) = Inf;
                 case 'eprod',  s = 8*m{1}.*m{2};
                 case 'bmatmul'
                     A = reshape(m{1}, [op.ra op.ca]); B = reshape(m{2}, [op.rb op.cb]);

@@ -51,14 +51,7 @@ assert(isfinite(low) && low <= -4 + 1e-6 && low > -4.1);
 %% Test 6: Softmax of very small scores
 % Both probabilities are 0.5, but the sum of the exponentials is 2.5e-14. The output
 % 0.25 - p is -0.25 for every input.
-ops = {struct('type', 'input', 'in', [], 'dim', 1, 'mat', []), ...
-       ViTCrown.affineOp(1, [1; 1], [-32; -32], [2 1]), ...
-       struct('type', 'exp', 'in', 2, 'dim', 2, 'mat', [2 1]), ...
-       ViTCrown.affineOp(3, [1 1], 0, [1 1]), ...
-       struct('type', 'reciprocal', 'in', 4, 'dim', 1, 'mat', [1 1]), ...
-       ViTCrown.affineOp(5, [1; 1], [0; 0], [2 1]), ...
-       struct('type', 'eprod', 'in', [3 6], 'dim', 2, 'mat', [2 1]), ...
-       ViTCrown.affineOp(7, [-1 0], 0.25, [1 1])};
+ops = softmaxOps(-32);
 for r = [0 0.1 2]
     [cl, cu] = ViTCrown.forwardIBP(ops, -r, r);
     checkBoxes(ops, -r, r, cl, cu);
@@ -67,7 +60,22 @@ for r = [0 0.1 2]
     assert(r > 0 || low > -0.26);
 end
 
-%% Test 7: Bounds given in single precision, as load_vnnlib does
+%% Test 7: Softmax of very large and very small scores
+% The square of the sum of the exponentials leaves the range of double, the bounds do not.
+for c = [-600 -360 -180 180 356 600]
+    ops = softmaxOps(c);
+    [cl, cu] = ViTCrown.forwardIBP(ops, -2, 2);
+    checkBoxes(ops, -2, 2, cl, cu);
+    for sgn = [1 -1]                  % the output is -0.25, its negative 0.25
+        low = ViTCrown.backwardCROWN(ops, -2, 2, cl, cu, sgn);
+        assert(~(low > -0.25*sgn + 1e-9), 'scores %g: lower bound %g', c, low);
+    end
+    % lower bound of 1/T alone, against its smallest value
+    low = ViTCrown.backwardCROWN(ops, -2, 2, cl, cu, 1, [], [], [], 5);
+    assert(~(low > exp(-c - 2)/2*(1 + 1e-9)), 'scores %g: 1/T', c);
+end
+
+%% Test 8: Bounds given in single precision, as load_vnnlib does
 % The output is -2^-22 at the only point of the box.
 ops = {struct('type', 'input', 'in', [], 'dim', 3, 'mat', []), ...
        ViTCrown.affineOp(1, [-8 -2^-21 8], 2^-22, [1 1])};
@@ -76,6 +84,18 @@ x = single([1; 1; 1]);
 assert(isa(cl{2}, 'double') && cl{2} <= -2^-22 && cu{2} >= -2^-22);
 low = ViTCrown.backwardCROWN(ops, x, x, cl, cu, 1);
 assert(isa(low, 'double') && low <= -2^-22);
+
+function ops = softmaxOps(c)
+    % 0.25 - p, with p the first of two equal softmax values of the scores x + c
+    ops = {struct('type', 'input', 'in', [], 'dim', 1, 'mat', []), ...
+           ViTCrown.affineOp(1, [1; 1], [c; c], [2 1]), ...
+           struct('type', 'exp', 'in', 2, 'dim', 2, 'mat', [2 1]), ...
+           ViTCrown.affineOp(3, [1 1], 0, [1 1]), ...
+           struct('type', 'reciprocal', 'in', 4, 'dim', 1, 'mat', [1 1]), ...
+           ViTCrown.affineOp(5, [1; 1], [0; 0], [2 1]), ...
+           struct('type', 'eprod', 'in', [3 6], 'dim', 2, 'mat', [2 1]), ...
+           ViTCrown.affineOp(7, [-1 0], 0.25, [1 1])};
+end
 
 function ops = overflowing(s)
     % a = 1000*x1, b = s*1000*x1, and 1 - relu(3*relu([0 1]*[exp(a - b); x2] + 1) - 1).

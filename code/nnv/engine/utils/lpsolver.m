@@ -1,7 +1,8 @@
-function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
+function [fval, exitflag, x] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
     % DIAGNOSTIC (gated): count every LP solve into a global, dumped by the reach instrumentation.
     if ~isempty(getenv('NNV_LP_COUNT')), global NNV_LP_N; if isempty(NNV_LP_N), NNV_LP_N=0; end; NNV_LP_N=NNV_LP_N+1; end %#ok<TLEV>
     % common function for all linear programming problems
+    % x is the minimiser, and opts is 'normal', 'emptySet' or 'full' (see cone_lp)
     % for now we will set linprog with default options to solve every task,
     % seems to be faster than glpk or yalmip, and if it fails, we try glpk
     % (glpk seems a little more robust than linprog, fails less)
@@ -20,7 +21,7 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
 
     if ~exist('opts', 'var')
         opts = 'normal';
-    elseif ~strcmp(opts, 'emptySet')
+    elseif ~ismember(opts, {'emptySet', 'full'})
         opts = 'normal';
     end
 
@@ -44,8 +45,18 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
             && (isempty(b) || all(double(b(:)) >= 0))
         ff = double(f(:)); llb = double(lb(:)); uub = double(ub(:));
         fval = sum(min(ff .* llb, ff .* uub));   % min of f'x over the box (linprog minimizes)
+        x = llb; x(ff < 0) = uub(ff < 0);
         exitflag = "l1";                          % match the linprog success exitflag
         return;
+    end
+
+    % Solve only for the predicates that f depends on. The result is the same, see
+    % cone_lp. Pass opts = 'full' or set NNV_CONE_LP=0 to solve the complete LP.
+    if ~strcmp(opts, 'full') && nargout < 3 && numel(f) > 16 && ~isempty(A) ...
+            && isempty(Aeq) && isempty(Beq) && size(A, 2) == numel(f) ...
+            && ismember(lp_solver, {'linprog', 'glpk', 'gurobi'}) && ~strcmp(getenv('NNV_CONE_LP'), '0')
+        [fval, exitflag] = cone_lp(f, A, b, lb, ub, lp_solver);
+        if ~isempty(exitflag), return; end
     end
 
     if isempty(A)
@@ -84,6 +95,7 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
         % params.FeasibilityTol = 1e-09;
         result = gurobi(model, params);
         fval = result.objval; % get fval value from results
+        x = result.x;
         % get exitflag and match those of linprog for easier parsing
         if strcmp(result.status,'OPTIMAL')
             exitflag = "l1"; % converged to a solution
@@ -100,7 +112,7 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
         options = optimoptions('linprog', 'Display','none'); 
         options.OptimalityTolerance = 1e-10; % set tolerance
         % first try solving using linprog
-        [~, fval, exitflag, ~] = linprog(f, A, b, Aeq, Beq, lb, ub, options);
+        [x, fval, exitflag, ~] = linprog(f, A, b, Aeq, Beq, lb, ub, options);
         % found (1), not feasible point found (-2), infeasible (-5)
         % SOUNDNESS HARDENING: only trust linprog's exitflag directly when it is a
         % DEFINITIVE result -- success (1) or PROVEN-infeasible (-5). exitflag -2
@@ -117,7 +129,7 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
             if ~isempty(Aeq) || ~isempty(Beq)
                 error("Problem cannot be solved by linprog, and task not supported by glpk.")
             else
-                [~, fval, exitflag, ~] = glpk(f, A, b, lb, ub);
+                [x, fval, exitflag, ~] = glpk(f, A, b, lb, ub);
                 if ~ismember(exitflag, [2, 5, 3, 4, 110]) % feasible (2), optimal (5), not feasible (3, 4, 110)
                     error("LP solver error. Task failed to be solved by linprog and glpk. GLPK exitflag = " + string(exitflag));
                 end
@@ -129,12 +141,12 @@ function [fval, exitflag] = lpsolver(f, A, b, Aeq, Beq, lb, ub, lp_solver, opts)
 
     % solve using glpk (linprog as backup)
     elseif strcmp(lp_solver, 'glpk')
-        [~, fval, exitflag, ~] = glpk(f, A, b, lb, ub);
+        [x, fval, exitflag, ~] = glpk(f, A, b, lb, ub);
         if ~ismember(exitflag, [2, 5, 3, 4, 110]) % feasible (2), optimal (5), not feasible (3, 4, 110)
             options = optimoptions('linprog', 'Display','none'); 
             options.OptimalityTolerance = 1e-10; % set tolerance
             % first try solving using linprog
-            [~, fval, exitflag, ~] = linprog(f, A, b, Aeq, Beq, lb, ub, options);
+            [x, fval, exitflag, ~] = linprog(f, A, b, Aeq, Beq, lb, ub, options);
             if ~ismember(exitflag, [1,-2, -5]) % found (1), not feasible point found (-2), infeasible (-5)
                 error("Problem cannot be solved by linprog, and task not supported by glpk. LINPROG exitflag = " + string(exitflag));
             end

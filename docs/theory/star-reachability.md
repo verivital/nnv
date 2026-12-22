@@ -77,6 +77,34 @@ To check if a safety property $Gx \leq g$ (HalfSpace) is satisfied:
 
 The intersection check reduces to an LP feasibility problem, which is efficient to solve.
 
+## Cone LPs
+
+Every relaxed neuron adds a predicate variable, so on a large graph or image the LPs above grow with the whole network. Most bounds depend on a small part of it: a graph node on its k-hop neighborhood, a pixel on its receptive field. NNV therefore solves each LP over only the predicates that its objective depends on. The result is the same, and it is automatic for every star set.
+
+The rows added when neuron $j$ is relaxed bound $\alpha_j$ by the neuron's input, so they *belong* to $\alpha_j$. The **cone** of an objective contains its own predicates and, repeatedly, every predicate mentioned by a row that belongs to one already in the cone.
+
+```text
+Input:  objective f, constraints C α ≤ d, bounds on α
+Output: min f·α
+
+S ← predicates in f
+repeat
+    add to S every predicate mentioned by a row that belongs to S
+    solve min f·α over S and the rows that belong to S
+    fill in the other predicates, layer by layer, with values that satisfy their rows
+    if this works, return the optimum
+    add to S the predicates for which there was no value
+until S covers more than half of the predicates; then solve the full LP
+```
+
+**Why this is exact.** Leaving rows out can only lower the minimum, so the result is always a sound bound. If the other predicates can be filled in, the solution is feasible for the full LP, so the minimum is also attained there. For the rows of a relaxation filling in always works: the earlier predicates are feasible, so the neuron's input lies within the bounds that the relaxation was built with, and some value satisfies its rows. Input half-spaces and exact splits can cut the star, and the predicates involved then join the cone.
+
+**Many bounds at once.** A layer needs one or two bounds per neuron, and a small LP takes MATLAB little longer to solve than to set up. `lp_mins` therefore puts many cones side by side in one sparse LP. They share no variables, so the solution contains the minimum of each. All range queries of the set classes use it.
+
+**Ties in max pooling.** Max pooling asks with a feasibility LP whether one pixel can exceed another. If the largest difference is exactly zero, for instance between two pixels that a ReLU sets to zero, the solver's tolerance decides. Both answers are sound, but they lead to different relaxations, so bounds after max pooling can differ from those of the full LP in either direction.
+
+A dense network has cones that cover everything, and its LPs are solved as before. `examples/NN/ConeLP/cone_lp_benchmark.m` compares run time and bounds with the full LP.
+
 ## References
 
 - H.-D. Tran et al., "Star-Based Reachability Analysis for Deep Neural Networks," FM 2019

@@ -904,22 +904,16 @@ classdef ImageStar < handle
                     error('Invalid number of input arguments');
             end
             
-            image_lb = zeros(obj.height, obj.width, obj.numChannel);
-            image_ub = zeros(obj.height, obj.width, obj.numChannel);
-            
-%             reverseStr = '';
-%             N = obj.height*obj.width*obj.numChannel;
-%             fprintf('Optimizing ranges: ')
-            for i=1:obj.height
-                for j=1:obj.width
-                    for k=1:obj.numChannel
-%                         msg = sprintf('%d/%d', i*j*k, N);
-                        [image_lb(i, j, k), image_ub(i, j, k)] = obj.getRange(i,j,k, lp_solver);                       
-%                         fprintf([reverseStr, msg]);
-%                         reverseStr = repmat(sprintf('\b'), 1, length(msg));
-                    end
-                end
+            shape = [obj.height, obj.width, obj.numChannel];
+            if prod(shape) > 0 && (isempty(obj.C) || isempty(obj.d))
+                error('The imagestar is empty');
             end
+            F = reshape(obj.V, prod(shape), obj.numPred + 1);
+            v = lp_mins([F(:, 2:end); -F(:, 2:end)], obj.C, obj.d, obj.pred_lb, obj.pred_ub, lp_solver);
+            c = double(F(:, 1)); n = numel(c);
+            if isa(c, 'gpuArray'), c = gather(c); end
+            image_lb = reshape(c + v(1:n), shape);
+            image_ub = reshape(c - v(n+1:end), shape);
             
             obj.im_lb = image_lb;
             obj.im_ub = image_ub;

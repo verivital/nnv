@@ -821,14 +821,13 @@ classdef Star
             n = length(map);
             xmin = cast(zeros(n, 1), 'like', obj.V);
             if isempty(par_option) || strcmp(par_option, 'single') % get Maxs using single core
-                reverseStr = '';
-                for i = 1:n
-                    xmin(i) = obj.getMin(map(i), lp_solver);
-                    if strcmp(dis_option, 'display')
-                        msg = sprintf('%d/%d', i, n);
-                        fprintf([reverseStr, msg]);
-                        reverseStr = repmat(sprintf('\b'), 1, length(msg));
-                    end
+                if any(map(:) < 1) || any(map(:) > obj.dim)
+                    error('Invalid index');
+                end
+                xmin(:) = lp_mins(obj.V(map, 2:obj.nVar + 1), obj.C, obj.d, ...
+                    obj.predicate_lb, obj.predicate_ub, lp_solver) + obj.V(map, 1);
+                if strcmp(dis_option, 'display')
+                    fprintf('%d/%d', n, n);
                 end
             elseif strcmp(par_option, 'parallel') % get Maxs using multiple cores 
                 f = obj.V(map, 2:obj.nVar + 1);
@@ -935,14 +934,13 @@ classdef Star
             xmax = cast(zeros(n, 1), 'like', obj.V);
                         
             if isempty(par_option) || strcmp(par_option, 'single') % get Maxs using single core
-                reverseStr = '';
-                for i = 1:n
-                    xmax(i) = obj.getMax(map(i), lp_solver);
-                    if strcmp(dis_option, 'display')
-                        msg = sprintf('%d/%d', i, n);
-                        fprintf([reverseStr, msg]);
-                        reverseStr = repmat(sprintf('\b'), 1, length(msg));
-                    end
+                if any(map(:) < 1) || any(map(:) > obj.dim)
+                    error('Invalid index');
+                end
+                xmax(:) = -lp_mins(-obj.V(map, 2:obj.nVar + 1), obj.C, obj.d, ...
+                    obj.predicate_lb, obj.predicate_ub, lp_solver) + obj.V(map, 1);
+                if strcmp(dis_option, 'display')
+                    fprintf('%d/%d', n, n);
                 end
             elseif strcmp(par_option, 'parallel') % get Maxs using multiple cores 
                 f = obj.V(map, 2:obj.nVar + 1);
@@ -976,12 +974,8 @@ classdef Star
             % date: 7/19/2019
             
             if ~obj.isEmptySet            
-                n = obj.dim;
-                lb = zeros(n,1);
-                ub = zeros(n,1);
-                for i=1:n
-                    [lb(i), ub(i)] = obj.getRange(i);
-                end
+                lb = double(obj.getMins(1:obj.dim));
+                ub = double(obj.getMaxs(1:obj.dim));
             else
                 lb = [];
                 ub = [];

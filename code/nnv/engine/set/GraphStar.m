@@ -636,14 +636,16 @@ classdef GraphStar < handle
                     error('Invalid number of input arguments');
             end
 
-            nf_lb_out = zeros(obj.numNodes, obj.numFeatures);
-            nf_ub_out = zeros(obj.numNodes, obj.numFeatures);
-
-            for i=1:obj.numNodes
-                for j=1:obj.numFeatures
-                    [nf_lb_out(i, j), nf_ub_out(i, j)] = obj.getRange(i, j, lp_solver);
-                end
+            shape = [obj.numNodes, obj.numFeatures];
+            if prod(shape) > 0 && (isempty(obj.C) || isempty(obj.d))
+                error('The GraphStar is empty');
             end
+            F = reshape(obj.V, prod(shape), obj.numPred + 1);
+            v = lp_mins([F(:, 2:end); -F(:, 2:end)], obj.C, obj.d, obj.pred_lb, obj.pred_ub, lp_solver);
+            c = double(F(:, 1)); n = numel(c);
+            if isa(c, 'gpuArray'), c = gather(c); end
+            nf_lb_out = reshape(c + v(1:n), shape);
+            nf_ub_out = reshape(c - v(n+1:end), shape);
 
             obj.nf_lb = nf_lb_out;
             obj.nf_ub = nf_ub_out;

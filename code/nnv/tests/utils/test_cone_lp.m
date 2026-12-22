@@ -102,11 +102,46 @@ off = lpsolver(f, S.C, S.d, [], [], S.predicate_lb, S.predicate_ub);
 setenv('NNV_CONE_LP', '');
 assert(abs(on - off) < 1e-4);
 
-%% Test 11: the benchmark, with identical bounds on every network
+%% Test 11: many objectives in one LP
+rng(8);
+S = local_net(@PosLin.reach, 40, 3);
+F = S.V(any(S.V(:, 2:end), 2), 2:end); F = [F; -F];   % neurons that are not dead
+v = cone_lp(F, S.C, S.d, S.predicate_lb, S.predicate_ub, 'linprog');
+assert(nnz(isnan(v)) == 0);                       % none left for the full LP
+w = lp_mins([F; 0*F(1, :)], S.C, S.d, S.predicate_lb, S.predicate_ub, 'linprog');
+assert(isequal(v, w(1:end-1)) && w(end) == 0);
+for i = 1:7:numel(v)
+    a = lpsolver(F(i, :), S.C, S.d, [], [], S.predicate_lb, S.predicate_ub, 'linprog', 'full');
+    assert(abs(a - v(i)) < 1e-5);
+end
+
+%% Test 12: many objectives, with cuts in the way
+rng(9);
+S = local_net(@PosLin.reach, 40, 2);
+S = S.intersectHalfSpace(S_row(40, 5) + S_row(40, 20), S.getMax(5, 'linprog')/2);
+check_ranges(S);
+
+%% Test 13: many objectives on an empty set
+S = local_net(@PosLin.reach, 40, 1);
+C = [S.C; S.V(3, 2:end); -S.V(3, 2:end)]; d = [S.d; 0; -1];
+failed = false;
+try
+    lp_mins(S.V(:, 2:end), C, d, S.predicate_lb, S.predicate_ub, 'linprog');
+catch
+    failed = true;
+end
+assert(failed);
+
+%% Test 14: the benchmark, with the same bounds on every network
+% Max pooling compares pixels with a feasibility LP. Pixels that ReLU sets to zero
+% tie, the solver's tolerance decides, and either answer is sound but gives another
+% relaxation. The bounds of that network are only compared with samples.
 addpath(fullfile(nnvroot(), 'code', 'nnv', 'examples', 'NN', 'ConeLP'));
 T = cone_lp_benchmark();
-assert(all(T.MaxDifference < 1e-5));
-assert(max(T.SpeedUp) > 1);
+pooled = contains(T.Network, 'max pool');
+assert(all(T.MaxDifference(~pooled) < 1e-5));
+assert(all(T.Contained));
+assert(max(T.SpeedUp) > 5);
 
 %% Functions
 function S = local_net(act, n, layers)

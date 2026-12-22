@@ -106,3 +106,9 @@ Probabilistic Verification
      - Compute required sample sizes for CP verification
    * - ``reachSet = Prob_reach(net, IS, reachOptions)``
      - Main probabilistic reachability driver
+   * - ``cert = verify_clopper_pearson(net, inputs, unsafe, options)``
+     - Bound the probability that a random input violates a property
+   * - ``[R, cert] = reach_clopper_pearson(net, inputs, options)``
+     - Probabilistic reachable set with a Clopper-Pearson certificate
+   * - ``p = clopper_pearson_upper(k, n, beta)``
+     - Exact upper confidence limit for ``k`` violations in ``n`` draws

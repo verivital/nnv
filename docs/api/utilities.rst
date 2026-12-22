@@ -46,10 +46,12 @@ LP Solving
 
 .. code-block:: matlab
 
-   [fval, exitflag] = lpsolver(f, A, b, Aeq, beq, lb, ub, solver, opts)
+   [fval, exitflag, x] = lpsolver(f, A, b, Aeq, beq, lb, ub, solver, opts)
 
 Unified LP interface supporting ``'linprog'``, ``'glpk'``, and ``'gurobi'``.
-Handles automatic fallback between solvers.
+Handles automatic fallback between solvers. Large LPs without equality constraints
+are first tried over the variables that ``f`` depends on (``cone_lp``), with the
+same result. Pass ``'full'`` as ``opts`` to solve the complete LP.
 
 Diagnostics & Info
 ------------------

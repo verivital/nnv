@@ -10,7 +10,7 @@ function violates = prob_unsafe(unsafe)
         for i = 1:numel(unsafe)
             G{i} = double(unsafe(i).G); g{i} = double(unsafe(i).g);
         end
-        violates = @(y) any(cellfun(@(A, b) all(A*y <= b), G, g));
+        violates = @(y) any(cellfun(@(A, b) ~any(A*y > b), G, g));   % NaN counts as inside
     else
         error('The property must be a HalfSpace, an array of HalfSpaces or a function handle.');
     end

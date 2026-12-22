@@ -13,7 +13,8 @@ function cert = verify_clopper_pearson(net, inputs, unsafe, options)
 %   - inputs: Star, ImageStar or Box, sampled uniformly over its bounds, or a
 %             function handle that returns one random input per call
 %   - unsafe: HalfSpace, an array of them (their union), or a function handle that
-%             is true when an output violates the property
+%             is true when an output violates the property. NaN outputs always count
+%             as violations
 %   - options: struct with the optional fields
 %       numSamples - number of draws N (default 1000)
 %       beta       - failure probability of the certificate (default 1e-6)
@@ -28,7 +29,8 @@ function cert = verify_clopper_pearson(net, inputs, unsafe, options)
 %       violations, samples, coverage, tau, counterexample, message
 %
 % The property must be chosen before sampling. To certify K properties jointly
-% at level beta, use beta/K for each.
+% at level beta, use beta/K for each. The same holds for running again with new
+% seeds until a certificate appears: for up to R attempts, use beta/R.
 %
 % Example:
 %    X = Star(lb, ub);

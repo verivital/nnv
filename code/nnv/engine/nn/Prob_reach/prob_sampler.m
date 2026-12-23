@@ -33,29 +33,11 @@ function draw = prob_sampler(net, inputs)
         precision = 'double';
     end
 
-    fewest = 1024;                           % numbers along a side of the box
     l = double(lb); u = double(ub);
-    low = cast(l, precision); high = cast(u, precision);
-    % the numbers are spaced widest at the end of the side farther from zero
-    spacing = double(eps(max(abs(low), abs(high))));
+    [low, high, spacing] = prob_check_width(l, u, precision);
     wide = u > l;
-    narrow = find(wide & ~(u - l >= fewest*spacing), 1);
-    if ~isempty(narrow)
-        if strcmp(precision, 'single')
-            advice = ['Use the network in double precision, e.g. ' ...
-                'net = net.changeParamsPrecision(''double''), with bounds in double precision.'];
-        else
-            advice = 'Widen the box.';
-        end
-        error(['Side %d of the input box, [%.17g, %.17g], is too narrow for %s precision: it ' ...
-            'holds about %.0f numbers of that precision, and a certificate needs at least %d, ' ...
-            'or the random inputs would not be spread evenly over the box. %s'], ...
-            narrow, l(narrow), u(narrow), precision, (u(narrow) - l(narrow))/spacing(narrow), ...
-            fewest, advice);
-    end
 
     % the outermost numbers of that precision in the box
-    low = double(low); high = double(high);
     low(wide & low < l) = low(wide & low < l) + spacing(wide & low < l);
     high(wide & high > u) = high(wide & high > u) - spacing(wide & high > u);
     draw = @() min(max(double(cast(l + (u - l).*rand(size(l)), precision)), low), high);

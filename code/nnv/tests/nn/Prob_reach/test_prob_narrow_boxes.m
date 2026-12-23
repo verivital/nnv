@@ -66,3 +66,13 @@ assert(cert.violations == 0);
 inputs = @() 0.25;
 draw = prob_sampler(@(x) single(x), inputs);
 assert(draw() == 0.25);
+
+%% Test 8: the conformal method refuses a narrow box as well
+net = NN({FullyConnectedLayer(single(1), single(0))});
+message = '';
+try
+    Prob_reach(net, ImageStar(0.1, 0.1 + 1e-9), struct('coverage', 0.99, 'confidence', 0.99, 'train_device', 'cpu'));
+catch e
+    message = e.message;
+end
+assert(~isempty(strfind(message, 'too narrow')), message); %#ok<STREMP>

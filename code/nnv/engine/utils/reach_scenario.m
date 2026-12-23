@@ -12,6 +12,7 @@ function [R, cert] = reach_scenario(net, inputs, options)
 % Inputs:
 %   - net, inputs: as in verify_clopper_pearson
 %   - options: struct with the optional fields numSamples (1000), beta (1e-6), seed
+%             and precision, as in verify_clopper_pearson
 %
 % Outputs:
 %   - R: Star over the network output (column-major order)
@@ -37,7 +38,7 @@ function [R, cert] = reach_scenario(net, inputs, options)
     end
     options = prob_options(options);
     restore = prob_seed(options.seed, 4); %#ok<NASGU> restores the generator on exit
-    inputs = prob_sampler(net, inputs);
+    inputs = prob_sampler(net, inputs, options.precision);
 
     n = options.numSamples;
     y = prob_draw(net, inputs);

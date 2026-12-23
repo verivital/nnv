@@ -21,6 +21,8 @@ function cert = verify_clopper_pearson(net, inputs, unsafe, options)
 %       beta       - failure probability of the certificate (default 1e-6)
 %       tau        - tolerated violation rate (default 0.05)
 %       seed       - seed for the draws (default: current generator)
+%       precision  - precision in which a function handle computes, 'single' (default)
+%                    or 'double'. The precision of an NN object is found from it
 %
 % Output:
 %   - cert: struct with the fields

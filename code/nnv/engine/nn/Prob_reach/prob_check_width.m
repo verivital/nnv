@@ -24,8 +24,9 @@ function [low, high, spacing] = prob_check_width(l, u, precision)
     narrow = find(u > l & ~(u - l >= fewest*spacing), 1);
     if ~isempty(narrow)
         if strcmp(precision, 'single')
-            advice = ['Use the network in double precision, e.g. ' ...
-                'net = net.changeParamsPrecision(''double''), with bounds in double precision.'];
+            advice = ['Compute in double precision, with bounds in double precision: use ' ...
+                'net.changeParamsPrecision(''double'') for an NN, or pass the option ''precision'', ' ...
+                '''double'' for a function handle that does compute in double precision.'];
         else
             advice = 'Widen the box.';
         end

@@ -33,7 +33,7 @@ function [R, cert] = reach_clopper_pearson(net, inputs, options)
     options = prob_options(options);
     restore = prob_seed(options.seed, 2); %#ok<NASGU> restores the generator on exit
 
-    inputs = prob_sampler(net, inputs);
+    inputs = prob_sampler(net, inputs, options.precision);
 
     if isfield(options, 'candidate')
         [lb, ub] = prob_input_bounds(options.candidate);

@@ -326,6 +326,9 @@ confidence ``cert.confidence``.
 A set with fewer than 1024 floating-point numbers along a side is refused,
 because rounding would move the random inputs out of the set. This matters for
 networks in single precision: use ``net.changeParamsPrecision('double')`` then.
+A function handle is taken to compute in single precision, because the class of its
+output does not show it. If yours computes in double precision, pass the option
+``'precision', 'double'``.
 
 The **scenario approach** certifies the smallest box around all samples without
 holding any of them out. It gives a tight set from a limited number of

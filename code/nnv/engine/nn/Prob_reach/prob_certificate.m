@@ -6,7 +6,8 @@ function cert = prob_certificate(net, inputs, violates, options, bound, stream)
 % Inputs:
 %   - net, inputs: see prob_draw
 %   - violates: function handle, true when an output violates the property
-%   - options: struct with numSamples (1000), beta (1e-6), tau (0.05), seed ([])
+%   - options: struct with numSamples (1000), beta (1e-6), tau (0.05), seed ([]),
+%     precision ('')
 %   - bound: function handle bound(k, n, beta)
 %   - stream: random stream of the seed, see prob_seed (default 1)
 %
@@ -19,7 +20,7 @@ function cert = prob_certificate(net, inputs, violates, options, bound, stream)
     options = prob_options(options);
     restore = prob_seed(options.seed, stream); %#ok<NASGU> restores the generator on exit
 
-    inputs = prob_sampler(net, inputs);
+    inputs = prob_sampler(net, inputs, options.precision);
 
     k = 0;
     counterexample = [];

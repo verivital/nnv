@@ -80,11 +80,14 @@ Out_LB = forward(Net, LB, inputFormat);
 if isa(Out_LB, 'dlarray')
     Out_LB = extractdata(Out_LB);
 end
-if isa(Out_LB, 'single') || isa(LB, 'single') || isa(UB, 'single')
-    prob_check_width(double(LB), double(UB), 'single');
+if isa(Net, 'NN')
+    precision = prob_precision(Net, LB, UB);
+elseif isa(Out_LB, 'single') || isa(LB, 'single') || isa(UB, 'single')
+    precision = 'single';
 else
-    prob_check_width(double(LB), double(UB), 'double');
+    precision = 'double';
 end
+prob_check_width(double(LB), double(UB), precision);
 
 [N_dir , N , Ns] = CP_specification(coverage, confidence, numel(In_ImS.im_lb) , train_device, 'single');
 

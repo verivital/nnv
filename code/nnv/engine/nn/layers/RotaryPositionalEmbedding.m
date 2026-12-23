@@ -121,7 +121,7 @@ classdef RotaryPositionalEmbedding < handle
             [cos_pos, sin_pos] = obj.get_cos_sin(positions);
             % cos_pos, sin_pos: [SeqLen x Dim/2]
 
-            y = zeros(size(x));
+            y = zeros(size(x), 'like', x);
 
             for t = 1:seq_len
                 % For each position, apply rotation to pairs

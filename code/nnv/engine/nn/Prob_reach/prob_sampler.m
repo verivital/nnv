@@ -1,13 +1,15 @@
-function draw = prob_sampler(net, inputs)
+function draw = prob_sampler(net, inputs, precision)
 % prob_sampler - random inputs for the probabilistic methods
 %
 % Syntax:
 %    draw = prob_sampler(net, inputs)     % x = draw() is one random input
+%    draw = prob_sampler(net, inputs, precision)
 %
 % Inputs:
 %   - net: NN object or function handle y = net(x)
 %   - inputs: Star, ImageStar or Box, sampled uniformly over its bounds, or a
 %             function handle that returns one random input per call
+%   - precision: 'single', 'double' or '' (default), see prob_precision
 %
 % A network in single precision sees an input only after it is rounded to single.
 % On a side of the box that holds few such numbers, the rounded inputs bunch up on
@@ -16,22 +18,16 @@ function draw = prob_sampler(net, inputs)
 % of the network and lies in the box. The same holds for double precision, where
 % the limit is far smaller.
 
+    if nargin < 3
+        precision = '';
+    end
     if isa(inputs, 'function_handle')
         draw = inputs;
         return;
     end
 
     [lb, ub] = prob_input_bounds(inputs);    % can need linear programs: only once
-    if isa(net, 'function_handle')
-        y = net(lb);
-    else
-        y = net.evaluate(lb);
-    end
-    if isa(y, 'single') || isa(lb, 'single') || isa(ub, 'single')
-        precision = 'single';
-    else
-        precision = 'double';
-    end
+    precision = prob_precision(net, lb, ub, precision);
 
     l = double(lb); u = double(ub);
     [low, high, spacing] = prob_check_width(l, u, precision);

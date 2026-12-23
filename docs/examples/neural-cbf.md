@@ -42,7 +42,8 @@ conditions were checked while `h` is still positive.
   `InputSet` works at every state.
 - **Barrier certificates.** `Alpha = []` requires `dh/dt >= 0` near `{h = 0}` only.
 - **Other sign convention.** `SafeWhen = 'nonpositive'`.
-- **Class-K functions.** `Alpha = 2`, or a handle such as `@(h) h^3`.
+- **Class-K functions.** `Alpha = 2`, or a handle such as `@(h) h^3`. A handle that is positive at 0 is
+  refused, because `h` could then decrease at the edge of the safe set.
 - **Regions.** `Box`, `HalfSpace`, a function `r` with `r(x) <= 0` inside, or a cell
   array of these.
 

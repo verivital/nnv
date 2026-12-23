@@ -185,6 +185,37 @@ h = NN({FullyConnectedLayer([NaN 0; 0 1], [0; 0]), ReluLayer('relu'), ...
 cbf = NeuralCBF(h, @(x) -x, Box([-1; -1], [1; 1]));
 assertFails(@() cbf.verify());
 
+%% Test 17: Alpha must not be positive at 0
+% With x' = -1 every trajectory leaves the set where tanh(x) >= 0
+h = NN({FullyConnectedLayer(1, 0), TanhLayer()});
+cbf = NeuralCBF(h, @(x) -1 + 0*x(1), Box(-1, 1));
+opt = struct('conditions', {{'derivative'}});
+for alpha = {@(h) h + 2, @(h) NaN*h}
+    cbf.Alpha = alpha{1};
+    assertFails(@() cbf.verify(opt));
+end
+for alpha = {1, @(h) h, @(h) h^3, @(h) h - 0.1}      % the last one asks for more
+    cbf.Alpha = alpha{1};
+    assert(cbf.verify(opt).result == 0);
+end
+
+%% Test 18: A region given as a function must meet the domain
+% Otherwise every box would be dismissed, and the condition would count as verified
+h = NN({FullyConnectedLayer(1, 0), TanhLayer()});
+cbf = NeuralCBF(h, @(x) -x(1), Box(-1, 1));
+outside = @(x) 100 - x(1)^2;
+cbf.Unsafe = outside;
+assertFails(@() cbf.verify(struct('conditions', {{'unsafe'}})));
+cbf.Unsafe = {@(x) x(1) + 0.5, outside};
+assertFails(@() cbf.verify(struct('conditions', {{'unsafe'}})));
+cbf.Initial = outside;
+assertFails(@() cbf.verify(struct('conditions', {{'initial'}})));
+% regions that random states miss are accepted, and checked
+for r = {@(x) (x(1) + 0.7)^2 - 1e-14, @(x) x(1) + 1}
+    cbf.Unsafe = r{1};
+    assert(cbf.verify(struct('conditions', {{'unsafe'}})).result == 1);
+end
+
 function assertFails(f)
     failed = false;
     try

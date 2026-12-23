@@ -800,16 +800,6 @@ classdef PosLin
                     if strcmp(dis_opt, 'display')
                         fprintf('\n%d neurons with ub <= 0 are found by estimating ranges', length(map1));
                     end
-                    % Create zonotope (helpful for NNCS)
-                    if ~isempty(I.Z)
-                        c1 = I.Z.c;
-                        c1(map1, :) = 0;
-                        V1 = I.Z.V;
-                        V1(map1, :) = 0;
-                        new_Z = Zono(c1, V1);
-                    else
-                        new_Z = [];
-                    end
                     map2 = find(lb < 0 & ub > 0);
                     if strcmp(dis_opt, 'display')
                         fprintf('\nFinding neurons (in %d neurons) with ub <= 0 by optimizing ranges: ', length(map2));
@@ -850,7 +840,13 @@ classdef PosLin
                         fprintf('\nConstruct new star set, %d new predicate variables are introduced', length(map8));
                     end
                     S = PosLin.multipleStepReachStarApprox_at_one(In, map8, lb1, ub1); % one-shot approximation
-                    S.Z = new_Z;
+                    % Star.getZono gives the stored zonotope to the plant models as the
+                    % control set, so it must contain every output. In.Z holds x and not
+                    % max(x, 0) for the neurons in map8: it is valid only if there are none.
+                    % Otherwise Z stays empty and getZono takes the box of the star.
+                    if isempty(map8)
+                        S.Z = In.Z;
+                    end
                 end
             end
 

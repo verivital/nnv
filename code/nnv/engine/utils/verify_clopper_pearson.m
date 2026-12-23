@@ -11,7 +11,8 @@ function cert = verify_clopper_pearson(net, inputs, unsafe, options)
 % Inputs:
 %   - net: NN object, or a function handle y = net(x)
 %   - inputs: Star, ImageStar or Box, sampled uniformly over its bounds, or a
-%             function handle that returns one random input per call
+%             function handle that returns one random input per call. A set that is
+%             too narrow for the precision of the network is refused
 %   - unsafe: HalfSpace, an array of them (their union), or a function handle that
 %             is true when an output violates the property. NaN outputs always count
 %             as violations

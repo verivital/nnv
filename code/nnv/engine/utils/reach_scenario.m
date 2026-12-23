@@ -37,10 +37,7 @@ function [R, cert] = reach_scenario(net, inputs, options)
     end
     options = prob_options(options);
     restore = prob_seed(options.seed, 4); %#ok<NASGU> restores the generator on exit
-    if ~isa(inputs, 'function_handle')
-        [xl, xu] = prob_input_bounds(inputs);
-        inputs = @() xl + (xu - xl).*rand(size(xl));
-    end
+    inputs = prob_sampler(net, inputs);
 
     n = options.numSamples;
     y = prob_draw(net, inputs);

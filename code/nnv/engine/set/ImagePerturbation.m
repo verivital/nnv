@@ -591,7 +591,7 @@ classdef ImagePerturbation < handle
                 hi = max(obj.Image(:));
                 if lo < o.clip(1) || hi > o.clip(2)
                     error(['The pixels lie in [%g, %g], outside the clip range [%g, %g]. Scale the image, ' ...
-                        'or pass the range of its pixels, such as ''clip'', [0 255].'], lo, hi, o.clip);
+                        'or pass the range of its pixels, such as ''clip'', [0 255].'], lo, hi, o.clip(1), o.clip(2));
                 end
             end
             obj.Clip = o.clip;

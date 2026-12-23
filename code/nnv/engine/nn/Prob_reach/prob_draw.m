@@ -3,19 +3,13 @@ function [y, x] = prob_draw(net, inputs)
 %
 % Inputs:
 %   - net: NN object or function handle y = net(x)
-%   - inputs: Star, ImageStar or Box, sampled uniformly over its bounds, or a
-%             function handle that returns one random input per call
+%   - inputs: function handle that returns one random input per call, see prob_sampler
 %
 % Outputs:
 %   - y: network output as a column vector
 %   - x: the input that was drawn
 
-    if isa(inputs, 'function_handle')
-        x = inputs();
-    else
-        [lb, ub] = prob_input_bounds(inputs);
-        x = lb + (ub - lb).*rand(size(lb));
-    end
+    x = inputs();
     if isa(net, 'function_handle')
         y = net(x);
     else

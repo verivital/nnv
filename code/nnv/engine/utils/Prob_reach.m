@@ -74,10 +74,25 @@ end
 
 
 
+% The network rounds its inputs to its own precision. A box that is too narrow for
+% that is refused, because the set would not hold the share of outputs it claims.
+Out_LB = forward(Net, LB, inputFormat);
+if isa(Out_LB, 'dlarray')
+    Out_LB = extractdata(Out_LB);
+end
+if isa(Net, 'NN')
+    precision = prob_precision(Net, LB, UB);
+elseif isa(Out_LB, 'single') || isa(LB, 'single') || isa(UB, 'single')
+    precision = 'single';
+else
+    precision = 'double';
+end
+prob_check_width(double(LB), double(UB), precision);
+
 [N_dir , N , Ns] = CP_specification(coverage, confidence, numel(In_ImS.im_lb) , train_device, 'single');
 
 SizeIn = size(LB);
-SizeOut = size(forward(Net, LB, inputFormat));
+SizeOut = size(Out_LB);
 height = SizeIn(1);
 width = SizeIn(2);
 

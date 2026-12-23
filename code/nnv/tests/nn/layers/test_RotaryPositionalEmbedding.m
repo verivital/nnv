@@ -330,6 +330,11 @@ assert(~any(isnan(attn_scores(:))), 'NaN in attention scores');
 
 fprintf('Test 18 PASSED: Attention integration\n');
 
+%% Test 19: The output has the precision of the input
+rope = RotaryPositionalEmbedding(4);
+x = [1; 2; 3; 4];
+assert(isa(rope.evaluate(single(x), 1), 'single') && isa(rope.evaluate(x, 1), 'double'));
+
 %% Summary
 fprintf('\n=== All RotaryPositionalEmbedding Tests PASSED ===\n');
-fprintf('Total: 18 tests\n');
+fprintf('Total: 19 tests\n');

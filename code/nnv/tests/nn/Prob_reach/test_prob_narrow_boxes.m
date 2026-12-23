@@ -1,8 +1,7 @@
 % test_prob_narrow_boxes
-% The random inputs of the probabilistic methods lie in the input set and are
-% spread over it, also when the network computes in single precision. On a box with
-% few numbers of that precision, rounding used to move the inputs to a few points
-% or out of the box, and the certificate was wrong.
+% The random inputs of the probabilistic methods are uniform over the input set. A
+% box with few numbers of the precision of the network is refused: the network
+% rounded all inputs to a few points there, and the certificate was misleading.
 % To run: results = runtests('test_prob_narrow_boxes')
 
 %% Test 1: a single-precision network refuses boxes with few single numbers
@@ -44,18 +43,23 @@ catch
 end
 assert(failed);
 
-%% Test 4: every input lies in the box and is a number of the network's precision
+%% Test 4: the inputs are uniform over the box and are not rounded
 lb = [0.1; -0.7; 0]; ub = [0.3; -0.1; 1e-3];
 draw = prob_sampler(@(x) single(x), Box(lb, ub));
-for i = 1:2000
-    x = draw();
-    assert(all(x >= lb & x <= ub) && isequal(x, double(single(x))));
+X = zeros(3, 4000);
+for i = 1:4000
+    X(:, i) = draw();
 end
+assert(all(all(X >= lb & X <= ub)) && ~isequal(X, double(single(X))));
+assert(all(abs(mean((X - lb)./(ub - lb), 2) - 0.5) < 0.03));
+% bounds in single precision give inputs in single precision
+x = feval(prob_sampler(@(x) x, Box(single(lb), single(ub))));
+assert(isa(x, 'single') && all(x >= single(lb) & x <= single(ub)));
 
 %% Test 5: a side that is a single point is accepted
 draw = prob_sampler(@(x) single(x), Box([0.1; 0], [0.1; 1]));
 x = draw();
-assert(x(1) == double(single(0.1)));
+assert(x(1) == 0.1);
 
 %% Test 6: a network in single precision
 net = @(x) single([1 -1; 2 0.5])*x + single([0.5; -1]);
@@ -149,3 +153,12 @@ for i = 1:numel(places)
 end
 net = struct('Layers', {{struct('W', 1, 'b', single([]), 'name', 'fc', 'M', containers.Map({'a'}, {1}))}}, 'evaluate', @(x) x);
 assert(strcmp(prob_precision(net, 0.1, 0.2), 'double'));
+
+%% Test 15: rounding in the network counts, also when it is rare on each side
+% each of the 300 inputs is rounded below its lower bound with probability 1/4096
+s = double(eps(single(1)));
+lb = (1 + s/4)*ones(300, 1);
+cert = verify_clopper_pearson(@(x) single(x), Box(lb, lb + 1024*s), @(y) any(y < lb), ...
+    struct('numSamples', 3000, 'seed', 0));
+rate = 1 - (1 - 1/4096)^300;                 % 7 percent
+assert(abs(cert.violations/cert.samples - rate) < 0.02 && cert.bound >= rate);

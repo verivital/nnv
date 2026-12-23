@@ -11,12 +11,12 @@ function draw = prob_sampler(net, inputs, precision)
 %             function handle that returns one random input per call
 %   - precision: 'single', 'double' or '' (default), see prob_precision
 %
-% A network in single precision sees an input only after it is rounded to single.
-% On a side of the box that holds few such numbers, the rounded inputs bunch up on
-% a few points or leave the box, and a certificate would describe another input
-% set. Such a box is refused. Otherwise every input is a number of the precision
-% of the network and lies in the box. The same holds for double precision, where
-% the limit is far smaller.
+% Every input is uniform over the box and is given to the network as drawn, so a
+% certificate holds for the network as it runs, with its own rounding.
+%
+% A box is refused when one of its sides holds few numbers of the precision of the
+% network. The network would round all inputs to a few points, and a certificate
+% would say little about the function that the network stands for.
 
     if nargin < 3
         precision = '';
@@ -30,11 +30,11 @@ function draw = prob_sampler(net, inputs, precision)
     precision = prob_precision(net, lb, ub, precision);
 
     l = double(lb); u = double(ub);
-    [low, high, spacing] = prob_check_width(l, u, precision);
-    wide = u > l;
-
-    % the outermost numbers of that precision in the box
-    low(wide & low < l) = low(wide & low < l) + spacing(wide & low < l);
-    high(wide & high > u) = high(wide & high > u) - spacing(wide & high > u);
-    draw = @() min(max(double(cast(l + (u - l).*rand(size(l)), precision)), low), high);
+    prob_check_width(l, u, precision);
+    if isa(lb, 'single') && isa(ub, 'single')
+        type = 'single';                     % rounding stays between two single bounds
+    else
+        type = 'double';
+    end
+    draw = @() cast(min(l + (u - l).*rand(size(l)), u), type);
 end

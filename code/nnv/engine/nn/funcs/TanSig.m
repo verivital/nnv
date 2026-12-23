@@ -1828,7 +1828,7 @@ methods(Static) % main reach method
     % main function for reachability analysis
     function R = reach(varargin)
         % @I: an array of star input sets
-        % @method: 'approx-star' or 'approx-zono' or 'abs-dom' 
+        % @method: 'approx-star', 'relax-star-*', 'approx-zono', or 'abs-dom'
         % @option: = 'parallel' or [] using parallel computation or not
 
         % author: Dung Tran
@@ -1886,7 +1886,7 @@ methods(Static) % main reach method
         end
 
 
-        if strcmp(method, 'approx-star') % exact analysis using star
+        if strcmp(method, 'approx-star') || contains(method, 'relax-star')
 
             R = TanSig.reach_star_approx(I, method, relaxFactor, dis_opt, lp_solver);
 
@@ -1909,10 +1909,6 @@ methods(Static) % main reach method
         elseif strcmp(method, 'approx-rstar-0')
             
             R = TanSig.reach_relaxed_star_zero_constraints_approx(I);
-
-        elseif contains(method, 'relax-star')
-
-            R = I; % just return input (for specific example that I DM is working on this works. Please, fix after that!!
 
         else
             error('Unknown or unsupported reachability method for layer with TanSig activation function');

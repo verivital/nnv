@@ -93,6 +93,36 @@ fails(@() ImagePerturbation.gamma(img, [0 1]), 'positive');
 fails(@() ImagePerturbation.blend(img, ones(3, 3)), 'size');
 fails(@() ImagePerturbation.occlusion(img, [5 1]), 'patch');
 fails(@() ImagePerturbation.haze(img, [0 1]).verify(marginNetwork(1), 3), 'target');
+fails(@() ImagePerturbation.brightness(img, [0.5, 0.5 + eps(0.5)]), 'narrower than');
+fails(@() ImagePerturbation.scaling(img, [1e-320 2e-320]), 'narrower than');
+fails(@() ImagePerturbation.scaling(img, [1e-5 1]), 'at least 0.01');
+fails(@() ImagePerturbation.rotation(img, [1e300 1.1e300]), 'beyond');
+fails(@() ImagePerturbation.rotation(img, [0 2e-9]).sets(1e6), 'too many');
+fails(@() ImagePerturbation.occlusion(img, [1 1], 'values', [0 2]), 'clip');
+fails(@() ImagePerturbation.occlusion(img, [1 1], 'values', -0.1), 'clip');
+p = ImagePerturbation.occlusion(img, [1 1], 'values', [0 2], 'clip', []);
+assert(isequal(p.PatchValues, [0 2]));
+
+%% Test 9: The narrowest range still gives a set that holds the images
+img = reshape(linspace(0.1, 0.9, 42), 6, 7);
+narrow = {ImagePerturbation.rotation(img, [0 2e-9]), ImagePerturbation.scaling(img, [1, 1 + 2e-9]), ...
+    ImagePerturbation.brightness(img, [0.1, 0.1 + 2e-9]), ImagePerturbation.gamma(img, [1, 1 + 2e-9])};
+for i = 1:numel(narrow)
+    p = narrow{i};
+    S = p.set(p.Range(1), p.Range(2));
+    radius = sum(abs(S.V(:, :, :, 2:end)), 4);
+    for t = linspace(p.Range(1), p.Range(2), 5)
+        assert(all(all(abs(p.apply(t) - S.V(:, :, :, 1)) <= radius)), p.Name);
+    end
+end
+
+%% Test 10: A piece is not halved until it is empty
+% At brightness 0.3 the two scores are equal, so the piece around it has no proof
+p = ImagePerturbation.brightness(zeros(4, 4), [0 1]);
+[result, info] = p.verify(marginNetwork(0.3), HalfSpace([1 -1; -1 1], [0; 0]), ...
+    struct('samples', 0, 'maxPieces', 1000));
+assert(result == 2 && info.numSets < 200, info.message);
+assert(size(info.open, 1) == 1 && info.open(1) <= 0.3 + 1e-9 && info.open(2) >= 0.3 - 1e-9 && diff(info.open) < 1e-7);
 
 function p = makeCase(name, x, y, r, norm)
     switch name

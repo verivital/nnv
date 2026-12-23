@@ -105,6 +105,8 @@ classdef ImagePerturbation < handle
             [obj, o] = ImagePerturbation.create('Scaling', img, factors, '', varargin, struct('fill', 0));
             if obj.Range(1) <= 0
                 error('The factors must be positive.');
+            elseif obj.Range(1) < 0.01
+                error('The factors must be at least 0.01, got %g.', obj.Range(1));
             end
             [r, c] = obj.grid();
             least = obj.Range(1) * (1 - 1e-9);
@@ -232,7 +234,7 @@ classdef ImagePerturbation < handle
         function obj = occlusion(img, patch, varargin)
             % p = ImagePerturbation.occlusion(img, [height width], options)
             % A patch whose pixels take any color, at every position.
-            % 'values': [low high] of the color, [0 1] by default, or one number
+            % 'values': [low high] of the color, [0 1] by default, or one number, within 'clip'
             % 'stride': the step between two positions, 1 by default. The last row and
             %           the last column are always covered.
             % 'positions': upper left corners [row column], one per row, in place of all
@@ -245,6 +247,10 @@ classdef ImagePerturbation < handle
             v = double(o.values);
             if ~any(numel(v) == [1 2]) || any(~isfinite(v)) || v(1) > v(end)
                 error('The values must be one number or a range [low high].');
+            end
+            if ~isempty(obj.Clip) && (v(1) < obj.Clip(1) || v(end) > obj.Clip(2))
+                error(['The patch takes values in [%g, %g], outside the clip range [%g, %g]. Pass ''values'' within it, ' ...
+                    'the range of a pixel as ''clip'', or [] as ''clip''.'], v(1), v(end), obj.Clip(1), obj.Clip(2));
             end
             last = [h w] - double(reshape(patch, 1, 2)) + 1;
             if isempty(o.positions)
@@ -279,6 +285,9 @@ classdef ImagePerturbation < handle
         function ends = cuts(obj, pieces)
             % ends = p.cuts(pieces): the ends of the pieces of p.sets(pieces)
             ImagePerturbation.checkInteger(pieces, 'number of pieces', 1);
+            if diff(obj.Range) / pieces < 1e-3 * obj.narrowest()
+                error('%d pieces are too many for a range that is %g wide.', pieces, diff(obj.Range));
+            end
             ends = linspace(obj.Range(1), obj.Range(2), pieces + 1);
         end
 
@@ -418,15 +427,21 @@ classdef ImagePerturbation < handle
             else
                 ends = obj.cuts(o.pieces);
                 waiting = [ends(1:end-1); ends(2:end)]';
+                tooShort = zeros(0, 2);
                 whole = waiting(1, 2) - waiting(1, 1);
                 while ~isempty(waiting) && info.numSets < o.maxPieces
                     part = waiting(1, :);                        % the longest parts come first
                     waiting(1, :) = [];
                     info.numSets = info.numSets + 1;
                     if ~ImagePerturbation.proves(net, obj.set(part(1), part(2)), unsafe, o.reachOptions, diff(part) < whole / 6)
-                        waiting = [waiting; part(1), mean(part); mean(part), part(2)]; %#ok<AGROW>
+                        if diff(part) / 2 < obj.narrowest()
+                            tooShort = [tooShort; part]; %#ok<AGROW>
+                        else
+                            waiting = [waiting; part(1), mean(part); mean(part), part(2)]; %#ok<AGROW>
+                        end
                     end
                 end
+                waiting = [waiting; tooShort];
                 info.open = ImagePerturbation.joined(waiting);
                 where = sprintf('for every value from %g to %g%s', obj.Range, obj.Unit);
                 left = ['for ' strjoin(arrayfun(@(i) sprintf('%g to %g%s', info.open(i, :), obj.Unit), ...
@@ -447,6 +462,11 @@ classdef ImagePerturbation < handle
     end
 
     methods (Access = private)
+
+        function width = narrowest(obj)
+            % a shorter range is too close to the rounding of the parameter
+            width = 1e-9 * max([1, abs(obj.Range)]);
+        end
 
         function img = clipped(obj, img)
             if obj.clips && ~isempty(obj.Clip)
@@ -581,6 +601,12 @@ classdef ImagePerturbation < handle
                     error('The range of the parameter must be [low high] with low < high.');
                 end
                 obj.Range = reshape(range, 1, 2);
+                if max(abs(range)) > 1e6
+                    error('The range of the parameter, [%g, %g], reaches beyond 1e6.', range(1), range(2));
+                elseif range(2) - range(1) < obj.narrowest()
+                    error(['The range of the parameter, [%.17g, %.17g], is narrower than %g. For one value, ' ...
+                        'p.apply(value) of a wider range gives the image.'], range(1), range(2), obj.narrowest());
+                end
             end
             if ~isempty(o.clip)
                 o.clip = double(o.clip);

@@ -639,7 +639,7 @@ classdef LeakyReLU
                     n = length(map3);
                     map4 = zeros(n,1);
                     for i=1:n
-                        map4(i) = map2(map3(i));
+                        map4(i) = map21(map3(i));
                     end
                     map11 = [map1; map4];
                     In = I.scaleRow(map11, gamma); % reset to zero at the element having ub <= 0

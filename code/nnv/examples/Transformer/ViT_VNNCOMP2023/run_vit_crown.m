@@ -43,6 +43,11 @@ function summary = run_vit_crown(modelName, nInst, opt)
     assert(isfile(matPath), ['run_vit_crown:modelMissing  %s.mat not found.\n' ...
         'Regenerate the gitignored model bundle:  python extract_weights.py'], modelName);
     M   = ViTReach.load(matPath);
+    % Bundles of the older extract_weights.py have no onnx_bytes. The shift of their
+    % BatchNorms may be off by more than the bounds allow for, so they prove nothing.
+    assert(isfield(M,'onnx_bytes'), 'run_vit_crown:modelStale', ...
+        ['%s.mat was written by an older extract_weights.py.\n' ...
+        'Regenerate the gitignored model bundle:  python extract_weights.py'], modelName);
     ops = ViTCrown.toOps(M);                       % lower once (instance-independent)
 
     nImg  = size(M.images,1);

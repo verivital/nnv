@@ -282,7 +282,7 @@ classdef ImagePerturbation < handle
             if isempty(obj.Range)
                 last = [size(obj.Image, 1), size(obj.Image, 2)] - obj.PatchSize + 1;
                 if numel(value) ~= 2 || any(value(:)' ~= round(value(:)')) || any(value(:)' < 1) || any(value(:)' > last)
-                    error('The position must be [row column] with the patch inside the image, up to [%d %d].', last);
+                    error('The position must be [row column] with the patch inside the image, up to [%d %d].', last(1), last(2));
                 end
                 img = obj.Image;
                 img(value(1) + (0:obj.PatchSize(1)-1), value(2) + (0:obj.PatchSize(2)-1), :) = color;
@@ -332,7 +332,7 @@ classdef ImagePerturbation < handle
             end
             % The bounds of the derivatives hold only within the range.
             if nargin < 3 || ~isscalar(low) || ~isscalar(high) || ~(obj.Range(1) <= low && low < high && high <= obj.Range(2))
-                error('A part must be low < high within the range [%g, %g] of the parameter.', obj.Range);
+                error('A part must be low < high within the range [%g, %g] of the parameter.', obj.Range(1), obj.Range(2));
             elseif high - low < 1e-3 * obj.narrowest()
                 error('The part [%.17g, %.17g] is too narrow for a set.', low, high);
             end

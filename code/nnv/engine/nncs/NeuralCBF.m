@@ -32,7 +32,8 @@ classdef NeuralCBF < handle
     %     result is unknown. Whether the inputs can be combined into a Lipschitz
     %     feedback law is a separate question.
     %   - Regions count inside the domain only. A Box that does not fit is an error,
-    %     a HalfSpace or a function is restricted to the domain.
+    %     a HalfSpace or a function is restricted to the domain. A region outside
+    %     the domain is an error, because checking it would prove nothing.
     %   - Bounds are padded for rounding errors, directed rounding is not used.
     %
     % See also NNEnclosure, KANLayer, load_KAN_from_mat
@@ -47,7 +48,8 @@ classdef NeuralCBF < handle
         Controller = [];          % NN or function handle, [] = best admissible input
         Initial = [];             % region(s): Box, HalfSpace, a function r with
         Unsafe = [];              %   r(x) <= 0 inside, or a cell array (union)
-        Alpha = 1;                % number, function handle, or [] to require
+        Alpha = 1;                % number, function handle with Alpha(0) = 0 (or
+                                  %   less, which asks for more), or [] to require
                                   %   dh/dt >= 0 near {h = 0} only
         SafeWhen = 'nonnegative'; % or 'nonpositive', if {h <= 0} is the safe set
         Band = 1e-6;              % width of the band around the safe set
@@ -119,6 +121,7 @@ classdef NeuralCBF < handle
             regions.unsafe = obj.regions(obj.Unsafe, 'unsafe', false);
             obj.checkIntervals(regions);
             todo = obj.selectConditions(opt.conditions);
+            obj.refuseOutside(regions, todo, opt);
             opt.clock = tic;
 
             conditions = struct;
@@ -256,6 +259,12 @@ classdef NeuralCBF < handle
             end
             if isa(obj.Alpha, 'function_handle')
                 NeuralCBF.checkInterval(obj.Alpha, -1, 1, 'Alpha');
+                % With a positive value h may decrease at h = 0, so trajectories
+                % may leave the safe set although the condition holds. The
+                % negation also catches NaN.
+                if ~(obj.Alpha(0) <= 0)
+                    error('Alpha must be 0 at 0 (a class-K function), got Alpha(0) = %g', obj.Alpha(0));
+                end
             end
             for name = {'initial', 'unsafe'}
                 parts = regions.(name{1});
@@ -263,6 +272,36 @@ classdef NeuralCBF < handle
                     if ~isempty(parts{i, 3})
                         NeuralCBF.checkInterval(parts{i, 3}, parts{i, 1}, parts{i, 2}, ...
                             ['The ' name{1} ' region']);
+                    end
+                end
+            end
+        end
+
+        function refuseOutside(obj, regions, names, opt)
+            % Error if a region given by a function lies outside the domain. Every
+            % box would be dismissed as outside the region, and the condition would
+            % count as verified although nothing was checked.
+            opt.maxBoxes = 2000;                  % enough for a region that is far away
+            opt.timeout = min(5, opt.timeout);
+            for name = {'initial', 'unsafe'}
+                if ~any(strcmp(name{1}, names))
+                    continue
+                end
+                parts = regions.(name{1});
+                for i = 1:size(parts, 1)
+                    [lb, ub, r] = parts{i, :};
+                    if isempty(r)
+                        continue                  % a Box, compared with the domain already
+                    end
+                    opt.clock = tic;
+                    % Proves that no state is in the region, or finds one. A region
+                    % that is only hard to find ends in neither, and is accepted.
+                    out = obj.search(lb, ub, ...
+                        @(l, u) max(NeuralCBF.ends(r(interval(l, u)), [])), ...
+                        @(X, l, u) NeuralCBF.member(X, r), opt);
+                    if out.result == 1
+                        error(['The %s region lies outside the domain, so checking it ' ...
+                            'would prove nothing'], name{1});
                     end
                 end
             end
@@ -815,6 +854,17 @@ classdef NeuralCBF < handle
                             'not contain its values at points inside. norm is a common ' ...
                             'cause, write sqrt(sum(x.^2)) instead'], name);
                     end
+                end
+            end
+        end
+
+        function x = member(X, r)
+            % The first column of X in the region {r(x) <= 0}, [] if there is none
+            x = [];
+            for i = 1:size(X, 2)
+                if all(r(X(:, i)) <= 0)
+                    x = X(:, i);
+                    return
                 end
             end
         end

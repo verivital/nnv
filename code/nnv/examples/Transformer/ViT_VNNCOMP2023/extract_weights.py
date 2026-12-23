@@ -1,10 +1,9 @@
 """Extract VNN-COMP 2023 ViT weights from ONNX into a .mat the NNV driver loads.
 
-Mirrors n2v benchmarks/vit_vnncomp2023/model.py::load_from_onnx exactly (same
-initializer names, same MatMul-by-order convention), but stores ONNX-native
-matrices (in,out) and pre-folds BatchNorm to per-channel (scale, shift) so the
-MATLAB side needs no torch/onnx. Also vendors the 100 inputs+labels per model
-and the CIFAR-10 mean/std so the driver can build the normalized eps-box.
+The weights come from extract_weights_one.extract_one, the same conversion as at
+dispatch: ONNX-native matrices (in,out), BatchNorm folded to per-channel (scale,
+shift), and any graph but the two known ones refused. This script adds the 100
+inputs+labels per model and onnxruntime reference logits.
 
 Usage:  python extract_weights.py [--benchmark-root PATH]
         The benchmark checkout (the n2v benchmarks/vit_vnncomp2023 directory,
@@ -18,9 +17,9 @@ import argparse
 import os
 from pathlib import Path
 import numpy as np
-import onnx
-from onnx import numpy_helper
 from scipy.io import savemat
+
+from extract_weights_one import MEAN, STD, extract_one
 
 HERE = Path(__file__).resolve().parent
 
@@ -41,78 +40,13 @@ def resolve_benchmark_root(cli_root=None):
             f"benchmarks/vit_vnncomp2023 checkout.")
     return root
 
-MEAN = np.array([0.4914, 0.4822, 0.4465], dtype=np.float64)
-STD = np.array([0.2023, 0.1994, 0.2010], dtype=np.float64)
-
-CONFIGS = {"pgd_2_3_16": dict(patch=16, depth=2),
-           "ibp_3_3_8": dict(patch=8, depth=3)}
-EPS = 1e-5
+NAMES = ("pgd_2_3_16", "ibp_3_3_8")
 
 
-def arr(init):
-    return numpy_helper.to_array(init).astype(np.float64)
-
-
-def bn_affine(inits, prefix):
-    w = arr(inits[prefix + ".weight"])
-    b = arr(inits[prefix + ".bias"])
-    rm = arr(inits[prefix + ".running_mean"])
-    rv = arr(inits[prefix + ".running_var"])
-    scale = w / np.sqrt(rv + EPS)
-    shift = b - scale * rm
-    return scale.astype(np.float64), shift.astype(np.float64)
-
-
-def extract(name, patch, depth, onnx_dir, npz_dir):
-    proto = onnx.load(str(onnx_dir / f"{name}.onnx"))
-    inits = {i.name: i for i in proto.graph.initializer}
-
-    out = {}
+def extract(name, onnx_dir, npz_dir):
+    out = extract_one(onnx_dir / f"{name}.onnx")
     out["name"] = name
-    out["patch"] = patch
-    out["depth"] = depth
-    out["dim"] = 48
-    out["heads"] = 3
-    out["dim_head"] = 16
-    out["mean"] = MEAN
-    out["std"] = STD
-
-    # patch embed conv: weight (48,3,p,p), bias (48,)
-    out["proj_w"] = arr(inits["0.projection.weight"])  # (48,3,p,p)
-    out["proj_b"] = arr(inits["0.projection.bias"])    # (48,)
-    out["cls"] = arr(inits["0.cls_token"]).reshape(-1)  # (48,)
-    out["pos"] = arr(inits["0.positions"])              # (N, 48)
-
-    # weight-bearing MatMuls in order: per block Q,K,V,out,ff.l0,ff.l3
-    matmul_nodes = [n for n in proto.graph.node
-                    if n.op_type == "MatMul" and any(inp in inits for inp in n.input)]
-    assert len(matmul_nodes) == 6 * depth, (len(matmul_nodes), 6 * depth)
-
-    def mm_w(idx):
-        node = matmul_nodes[idx]
-        wname = next(n for n in node.input if n in inits)
-        return arr(inits[wname])  # ONNX MatMul weight: (in, out)
-
-    blocks = []
-    for i in range(depth):
-        blk = {}
-        s, sh = bn_affine(inits, f"1.{i}.0.fn.0.norm")
-        blk["bn1_scale"], blk["bn1_shift"] = s, sh
-        blk["Mq"], blk["bq"] = mm_w(i*6+0), arr(inits[f"1.{i}.0.fn.1.query.bias"])
-        blk["Mk"], blk["bk"] = mm_w(i*6+1), arr(inits[f"1.{i}.0.fn.1.key.bias"])
-        blk["Mv"], blk["bv"] = mm_w(i*6+2), arr(inits[f"1.{i}.0.fn.1.value.bias"])
-        blk["Mo"], blk["bo"] = mm_w(i*6+3), arr(inits[f"1.{i}.0.fn.1.out.bias"])
-        s2, sh2 = bn_affine(inits, f"1.{i}.1.fn.0.norm")
-        blk["bn2_scale"], blk["bn2_shift"] = s2, sh2
-        blk["ff1_W"], blk["ff1_b"] = mm_w(i*6+4), arr(inits[f"1.{i}.1.fn.1.0.bias"])
-        blk["ff2_W"], blk["ff2_b"] = mm_w(i*6+5), arr(inits[f"1.{i}.1.fn.1.3.bias"])
-        blocks.append(blk)
-    out["blocks"] = blocks
-
-    hs, hsh = bn_affine(inits, "2.1")
-    out["head_bn_scale"], out["head_bn_shift"] = hs, hsh
-    out["head_W"] = arr(inits["2.2.weight"])  # (in=48, ... ) check orientation below
-    out["head_b"] = arr(inits["2.2.bias"])
+    blocks = out["blocks"]
 
     # vendored inputs
     npz = np.load(npz_dir / f"{name}.npz")
@@ -122,7 +56,7 @@ def extract(name, patch, depth, onnx_dir, npz_dir):
 
     # onnxruntime reference logits on the first 5 NORMALISED images (parity oracle)
     import onnxruntime as ort
-    sess = ort.InferenceSession(str(onnx_dir / f"{name}.onnx"),
+    sess = ort.InferenceSession(out["onnx_bytes"].tobytes(),   # the bytes the weights are from
                                 providers=["CPUExecutionProvider"])
     iname = sess.get_inputs()[0].name
     norm = (images - MEAN.reshape(1, 3, 1, 1)) / STD.reshape(1, 3, 1, 1)
@@ -152,6 +86,6 @@ if __name__ == "__main__":
     root = resolve_benchmark_root(args.benchmark_root)
     onnx_dir = root / "onnx"
     npz_dir = root / "instances"
-    for nm, cfg in CONFIGS.items():
-        extract(nm, onnx_dir=onnx_dir, npz_dir=npz_dir, **cfg)
+    for nm in NAMES:
+        extract(nm, onnx_dir=onnx_dir, npz_dir=npz_dir)
     print("OK")

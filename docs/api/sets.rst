@@ -99,7 +99,8 @@ An image under rotation, blur, a change of light or a patch, as ImageStars. See
    * - ``S = p.sets(pieces)``
      - ImageStars that together hold every perturbed image
    * - ``S = p.set(low, high)``
-     - The ImageStar of a part of the range; ``p.set(i)`` for position ``i`` of a patch
+     - The ImageStar of a part of the range, with ``low < high`` inside it; ``p.set(i)`` for
+       position ``i`` of a patch
 
 VolumeStar
 ----------

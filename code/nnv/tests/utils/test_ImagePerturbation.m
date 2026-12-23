@@ -112,7 +112,7 @@ for i = 1:numel(narrow)
     S = p.set(p.Range(1), p.Range(2));
     radius = sum(abs(S.V(:, :, :, 2:end)), 4);
     for t = linspace(p.Range(1), p.Range(2), 5)
-        assert(all(all(abs(p.apply(t) - S.V(:, :, :, 1)) <= radius)), p.Name);
+        assert(all(all(abs(p.apply(t) - S.V(:, :, :, 1)) <= radius + 1e-14)), p.Name);
     end
 end
 
@@ -123,6 +123,48 @@ p = ImagePerturbation.brightness(zeros(4, 4), [0 1]);
     struct('samples', 0, 'maxPieces', 1000));
 assert(result == 2 && info.numSets < 200, info.message);
 assert(size(info.open, 1) == 1 && info.open(1) <= 0.3 + 1e-9 && info.open(2) >= 0.3 - 1e-9 && diff(info.open) < 1e-7);
+
+%% Test 11: Only parts of the range have a set
+p = ImagePerturbation.scaling(0.5 * ones(4, 4), [0.8 1.2]);
+fails(@() p.set(0.5, 0.9), 'within');
+fails(@() p.set(0.9, 1.3), 'within');
+fails(@() p.set(1.1, 0.9), 'within');
+fails(@() p.set(1, 1), 'within');
+fails(@() p.set(1), 'within');
+fails(@() p.set(1, 1 + 4 * eps), 'narrow');
+fails(@() p.set(NaN, 1), 'within');
+S = p.set(0.8, 1.2); assert(all(isfinite(S.V(:))));
+p = ImagePerturbation.occlusion(0.5 * ones(4, 4), [2 2]);
+fails(@() p.set(10), 'position');
+fails(@() p.set(0), 'position');
+fails(@() p.apply([4 4], 1), 'position');
+
+%% Test 12: A small deviation does not hide the error of a pixel
+% Every image lies in its set, measured in the units of the network
+img = reshape([0 1e-12 1e-9 0.3 0.7 1], 2, 3);
+small = {'normalize', {0, 1e-12}};
+kinds = {ImagePerturbation.gamma(1e-12, [0.9 1.1], small{:}), ImagePerturbation.gamma(img, [0.9 1.1], small{:}), ...
+    ImagePerturbation.rotation(img * 1e-10, [-5 5], small{:}), ImagePerturbation.gaussianBlur(img * 1e-10, [0 0.4], 'radius', 1, small{:}), ...
+    ImagePerturbation.brightness(img * 1e-10, [-1e-8 1e-8], small{:}), ImagePerturbation.contrast(img * 1e-10, [0.5 1.5], small{:})};
+for i = 1:numel(kinds)
+    p = kinds{i};
+    S = p.set(p.Range(1), mean(p.Range));
+    radius = sum(abs(S.V(:, :, :, 2:end)), 4);
+    for t = linspace(p.Range(1), mean(p.Range), 21)
+        miss = abs(p.apply(t) - S.V(:, :, :, 1)) - radius;
+        assert(max(miss(:)) <= 1e-13 * max(abs(S.V(:))), p.Name);
+    end
+end
+[r, info] = kinds{1}.verify(identityNetwork(), HalfSpace(-1, -15), struct('samples', 0));
+assert(r == 2, info.message);                                % the image at 0.9 is above 15
+
+%% Test 13: Equal scores at one value are no proof
+W = ones(1, 16) / 16;
+net = NN({FlattenLayer('flatten', 1, 1, {'in'}, {'out'}), FullyConnectedLayer([W; -W], [-.7001; .7001]), ...
+    ReluLayer, FullyConnectedLayer([1 1; 0 0], [0; 0])});
+net.Layers{1}.Type = 'nnet.cnn.layer.FlattenLayer'; net.OutputSize = 2;
+[r, info] = ImagePerturbation.brightness(.5 * ones(4, 4), [0 .45]).verify(net, HalfSpace([1 -1], 0));
+assert(r ~= 1, info.message);
 
 function p = makeCase(name, x, y, r, norm)
     switch name
@@ -145,6 +187,13 @@ function net = marginNetwork(limit)
     net = NN({FlattenLayer('flatten', 1, 1, {'in'}, {'out'}), FullyConnectedLayer(W, [limit; -limit] / 2)});
     net.Layers{1}.Type = 'nnet.cnn.layer.FlattenLayer';
     net.OutputSize = 2;
+end
+
+function net = identityNetwork()
+    % the pixel itself, for an image of one pixel
+    net = NN({FlattenLayer('flatten', 1, 1, {'in'}, {'out'}), FullyConnectedLayer(1, 0)});
+    net.Layers{1}.Type = 'nnet.cnn.layer.FlattenLayer';
+    net.OutputSize = 1;
 end
 
 function fails(f, word)

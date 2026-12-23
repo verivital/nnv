@@ -57,6 +57,7 @@ classdef ImagePerturbation < handle
         slopes            % (t, h) -> bounds of the derivative within h of t
         intervals         % (a, b) -> number of short intervals
         clips = true      % whether a pixel can leave the range of the image
+        linear = false    % whether every pixel is a line in the parameter before the clipping
     end
 
     properties (Constant, Access = private)
@@ -168,6 +169,7 @@ classdef ImagePerturbation < handle
             % Adds a number to every pixel.
             obj = ImagePerturbation.create('Brightness', img, added, '', varargin, struct);
             one = ones(size(obj.Image));
+            obj.linear = true;
             obj.images = @(t) obj.Image + t;
             obj.slopes = @(t, half) deal(one, one);
         end
@@ -177,6 +179,7 @@ classdef ImagePerturbation < handle
             % Multiplies the distance of every pixel from the mean of the image.
             obj = ImagePerturbation.create('Contrast', img, factors, '', varargin, struct);
             level = mean(obj.Image(:));
+            obj.linear = true;
             obj.images = @(t) level + t * (obj.Image - level);
             obj.slopes = @(t, half) deal(obj.Image - level, obj.Image - level);
         end
@@ -193,8 +196,10 @@ classdef ImagePerturbation < handle
             end
             logs = log(obj.Image + (obj.Image == 0));
             obj.images = @(t) obj.Image .^ t;
-            % x^t * log(x) grows with t for every x
-            obj.slopes = @(t, half) deal(obj.Image .^ max(t - half, 0) .* logs - 1e-12, obj.Image .^ (t + half) .* logs + 1e-12);
+            % x^t * log(x) grows with t for every x. The share 1e-12 covers its rounding.
+            slope = @(t) obj.Image .^ t .* logs;
+            obj.slopes = @(t, half) deal(slope(max(t - half, 0)) - 1e-12 * abs(slope(max(t - half, 0))), ...
+                slope(t + half) + 1e-12 * abs(slope(t + half)));
         end
 
         function obj = haze(img, density, varargin)
@@ -227,6 +232,7 @@ classdef ImagePerturbation < handle
             end
             obj.clips = obj.Range(1) < 0 || obj.Range(2) > 1 || (~isempty(obj.Clip) && ...
                 (min(target(:)) < obj.Clip(1) || max(target(:)) > obj.Clip(2)));
+            obj.linear = true;
             obj.images = @(t) (1 - t) * obj.Image + t * target;
             obj.slopes = @(t, half) deal(target - obj.Image, target - obj.Image);
         end
@@ -274,6 +280,10 @@ classdef ImagePerturbation < handle
             % img = p.apply(value)            the perturbed image, as the network takes it
             % img = p.apply(position, color)  the image with a patch at [row column]
             if isempty(obj.Range)
+                last = [size(obj.Image, 1), size(obj.Image, 2)] - obj.PatchSize + 1;
+                if numel(value) ~= 2 || any(value(:)' ~= round(value(:)')) || any(value(:)' < 1) || any(value(:)' > last)
+                    error('The position must be [row column] with the patch inside the image, up to [%d %d].', last);
+                end
                 img = obj.Image;
                 img(value(1) + (0:obj.PatchSize(1)-1), value(2) + (0:obj.PatchSize(2)-1), :) = color;
             else
@@ -314,8 +324,17 @@ classdef ImagePerturbation < handle
             % S = p.set(low, high): an ImageStar with every image for a part of the range
             % S = p.set(i): with every image for a patch at position i
             if isempty(obj.Range)
+                if ~isscalar(low) || ~any(low == 1:size(obj.Positions, 1))
+                    error('The number of the position must be from 1 to %d.', size(obj.Positions, 1));
+                end
                 S = obj.patchSet(low);
                 return
+            end
+            % The bounds of the derivatives hold only within the range.
+            if nargin < 3 || ~isscalar(low) || ~isscalar(high) || ~(obj.Range(1) <= low && low < high && high <= obj.Range(2))
+                error('A part must be low < high within the range [%g, %g] of the parameter.', obj.Range);
+            elseif high - low < 1e-3 * obj.narrowest()
+                error('The part [%.17g, %.17g] is too narrow for a set.', low, high);
             end
             count = obj.intervals(low, high);
             half = (high - low) / (2 * count) * (1 + 1e-9) + 1e-15 * max(abs(low), abs(high));
@@ -326,9 +345,11 @@ classdef ImagePerturbation < handle
 
             n = numel(first);
             [value, least, most] = deal(zeros(n, count));
+            moved = zeros(n, 1);
             for i = 1:count
-                [v, a, b] = obj.interval((low + high) / 2 + len * s(i), half);
+                [v, a, b, near] = obj.interval((low + high) / 2 + len * s(i), half);
                 value(:, i) = v(:); least(:, i) = a(:); most(:, i) = b(:);
+                moved = max(moved, near(:));
             end
             % Two lines are tried: through the ends, and fitted to all intervals.
             lines = {(last(:) - first(:)) / 2, value * s' / max(s * s', 1e-300)};
@@ -349,7 +370,18 @@ classdef ImagePerturbation < handle
                 center(better) = (top(better) + bottom(better)) / 2;
                 err(better) = (top(better) - bottom(better)) / 2;
             end
-            err(err <= 4 * obj.Rounding * (1 + max(abs(first(:)), abs(last(:))))) = 0;    % no more than rounding
+            err = err + moved;
+            % A pixel on a line that the clipping nowhere or everywhere changes is known from its
+            % two ends. Whether an end is clipped is decided up to the rounding of the images.
+            if obj.linear
+                exact = obj.straight(obj.images(low), obj.images(high));
+                slope(exact) = (last(exact) - first(exact)) / 2;
+                center(exact) = (last(exact) + first(exact)) / 2;
+                err(exact) = 0;
+            end
+            % An error stays, however small, unless it is the rounding of the pixel itself: a
+            % small deviation in 'normalize' would enlarge what is left out.
+            err(err <= 8 * eps * max(abs(first(:)), abs(last(:)))) = 0;
             S = obj.star(center, slope, err);
         end
 
@@ -477,6 +509,19 @@ classdef ImagePerturbation < handle
             end
         end
 
+        function yes = straight(obj, first, last)
+            % the pixels that move on one line from the first image to the last, both before the
+            % clipping: they stay inside the range, or beyond the same end of it
+            yes = true(size(first));
+            if obj.clips && ~isempty(obj.Clip)
+                tiny = 4 * eps * max(abs([first(:); last(:)]));
+                low = min(first, last);
+                high = max(first, last);
+                yes = (low >= obj.Clip(1) - tiny & high <= obj.Clip(2) + tiny) | ...
+                    high <= obj.Clip(1) + tiny | low >= obj.Clip(2) - tiny;
+            end
+        end
+
         function img = normalized(obj, img)
             % the image as the network takes it
             img = (img - obj.Mean) ./ obj.Std;
@@ -504,9 +549,12 @@ classdef ImagePerturbation < handle
             obj.intervals = @(a, b) ImagePerturbation.motionCount(points, a, b);
         end
 
-        function [value, least, most] = interval(obj, t, half)
-            % the image at t, and bounds of its derivative within half of t, both clipped
+        function [value, least, most, near] = interval(obj, t, half)
+            % the image at t, and bounds of its derivative within half of t, both clipped.
+            % @near: the largest error of the pixels that count as inside or as outside,
+            %        although they may cross an end of the range by a rounding error
             value = obj.images(t);
+            near = zeros(size(value));
             [least, most] = obj.slopes(t, half);
             if isempty(obj.Clip) || ~obj.clips
                 return
@@ -515,9 +563,14 @@ classdef ImagePerturbation < handle
             % as before or not at all. A pixel that starts at an end, such as a black
             % one, may cross it by rounding only.
             reach = max(abs(least), abs(most)) * half;
-            near = obj.Rounding * (1 + abs(value));
-            inside = value - reach >= obj.Clip(1) - near & value + reach <= obj.Clip(2) + near;
-            outside = value + reach <= obj.Clip(1) + near | value - reach >= obj.Clip(2) - near;
+            low = value - reach;
+            high = value + reach;
+            tiny = obj.Rounding * (1 + abs(value));
+            inside = low >= obj.Clip(1) - tiny & high <= obj.Clip(2) + tiny;
+            outside = high <= obj.Clip(1) + tiny | low >= obj.Clip(2) - tiny;
+            surely = (inside & low >= obj.Clip(1) & high <= obj.Clip(2)) | ...
+                (~inside & outside & (high <= obj.Clip(1) | low >= obj.Clip(2)));
+            near((inside | outside) & ~surely) = tiny((inside | outside) & ~surely);
             crossing = ~inside & ~outside;
             least(crossing) = min(least(crossing), 0);
             most(crossing) = max(most(crossing), 0);
@@ -533,7 +586,7 @@ classdef ImagePerturbation < handle
             siz(end+1:3) = 1;
             spread = reshape(repmat(obj.Std, siz(1), siz(2)), [], 1);
             level = reshape(repmat(obj.Mean, siz(1), siz(2)), [], 1);
-            rows = find(err);
+            rows = reshape(find(err), [], 1);
             n = numel(rows) + 1;
             V = zeros(numel(center), n + 1);
             V(:, 1) = (center - level) ./ spread;
@@ -549,7 +602,7 @@ classdef ImagePerturbation < handle
             high = obj.apply(obj.Positions(i, :), obj.PatchValues(2));
             siz = size(low);
             siz(end+1:3) = 1;
-            rows = find(high(:) > low(:));
+            rows = reshape(find(high(:) > low(:)), [], 1);
             n = max(numel(rows), 1);
             V = zeros(numel(low), n + 1);
             V(:, 1) = (low(:) + high(:)) / 2;

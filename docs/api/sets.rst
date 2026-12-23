@@ -73,6 +73,35 @@ Star set for 2D multi-channel images (H x W x C).
 
 **Key Properties:** ``height``, ``width``, ``numChannel``, ``im_lb``, ``im_ub``
 
+ImagePerturbation
+-----------------
+
+An image under rotation, blur, a change of light or a patch, as ImageStars. See
+:doc:`/examples/image-perturbations`.
+
+**Constructors:** ``rotation``, ``translation``, ``scaling``, ``gaussianBlur``, ``motionBlur``,
+``brightness``, ``contrast``, ``gamma``, ``haze``, ``blend``, ``occlusion``
+
+.. code-block:: matlab
+
+   p = ImagePerturbation.rotation(img, [-10 10]);
+
+.. list-table::
+   :header-rows: 1
+   :widths: 42 58
+
+   * - Method
+     - Description
+   * - ``[result, info] = p.verify(net, target, options)``
+     - Robust for every value of the parameter? 1=yes, 0=no, 2=unknown
+   * - ``img = p.apply(value)``
+     - The perturbed image; ``p.apply([row column], color)`` for a patch
+   * - ``S = p.sets(pieces)``
+     - ImageStars that together hold every perturbed image
+   * - ``S = p.set(low, high)``
+     - The ImageStar of a part of the range, with ``low < high`` inside it; ``p.set(i)`` for
+       position ``i`` of a patch
+
 VolumeStar
 ----------
 

@@ -335,6 +335,8 @@ classdef ImagePerturbation < handle
             err = inf(n, 1);
             for i = 1:2
                 a = lines{i};
+                % Within an interval, the pixel minus the line moves by at most miss from its
+                % value at the middle.
                 rest = value - a * s;
                 miss = max(abs(least * len - a), abs(most * len - a)) * (half / len);
                 top = max(rest + miss, [], 2);
@@ -469,12 +471,14 @@ classdef ImagePerturbation < handle
         end
 
         function img = clipped(obj, img)
+            % the image cut to the range of a pixel, if a pixel can leave it at all
             if obj.clips && ~isempty(obj.Clip)
                 img = min(max(img, obj.Clip(1)), obj.Clip(2));
             end
         end
 
         function img = normalized(obj, img)
+            % the image as the network takes it
             img = (img - obj.Mean) ./ obj.Std;
         end
 
@@ -523,6 +527,8 @@ classdef ImagePerturbation < handle
         end
 
         function S = star(obj, center, slope, err)
+            % the ImageStar of the normalized pixels slope * s + center, each off by at most err.
+            % Predicate variable 1 is s. Every pixel with an error has one more variable of its own.
             siz = size(obj.Image);
             siz(end+1:3) = 1;
             spread = reshape(repmat(obj.Std, siz(1), siz(2)), [], 1);
@@ -537,6 +543,8 @@ classdef ImagePerturbation < handle
         end
 
         function S = patchSet(obj, i)
+            % an ImageStar with every image for a patch at position i. Outside the patch the two
+            % images agree, so only the pixels of the patch become variables.
             low = obj.apply(obj.Positions(i, :), obj.PatchValues(1));
             high = obj.apply(obj.Positions(i, :), obj.PatchValues(2));
             siz = size(low);
@@ -639,6 +647,7 @@ classdef ImagePerturbation < handle
         end
 
         function img = readImage(img)
+            % the image in double, or an error if its size or a pixel is not usable
             img = double(img);
             if isempty(img) || ndims(img) > 3 || any(~isfinite(img(:)))
                 error('The image must be height x width x channels, with finite pixels.');
@@ -665,6 +674,7 @@ classdef ImagePerturbation < handle
         end
 
         function o = merge(o, given)
+            % the struct o with the fields of the second one written over it
             names = fieldnames(given);
             for i = 1:numel(names)
                 o.(names{i}) = given.(names{i});
@@ -672,6 +682,7 @@ classdef ImagePerturbation < handle
         end
 
         function checkInteger(value, name, least)
+            % an error that names the argument, unless it is a whole number of at least `least`
             if ~isscalar(value) || ~isnumeric(value) || value ~= round(value) || value < least || isinf(value)
                 error('The %s must be a whole number of at least %d.', name, least);
             end
@@ -700,11 +711,13 @@ classdef ImagePerturbation < handle
         end
 
         function y = at(f, i, j)
+            % the pixels of the framed image at rows i and columns j, in every channel
             [h, w, c] = size(f);
             y = reshape(f(i + (j - 1) * h + h * w * reshape(0:c-1, 1, 1, [])), [size(i), c]);
         end
 
         function y = moved(img, points, middle, fill, t)
+            % the image read at the moving points for the parameter t
             [r, c, ~, ~] = points(t);        % deal needs all of its outputs
             y = ImagePerturbation.bilinear(img, r + middle(1), c + middle(2)) + fill;
         end
@@ -762,6 +775,7 @@ classdef ImagePerturbation < handle
         end
 
         function [lo, hi] = product(a0, a1, b0, b1)
+            % the range of a * b for a in [a0, a1] and b in [b0, b1]
             q = {a0 .* b0, a0 .* b1, a1 .* b0, a1 .* b1};
             lo = min(min(q{1}, q{2}), min(q{3}, q{4}));
             hi = max(max(q{1}, q{2}), max(q{3}, q{4}));
@@ -777,6 +791,7 @@ classdef ImagePerturbation < handle
         end
 
         function y = blurred(img, padded, level, steps, t)
+            % the image blurred with the width t; a width of 0 leaves it as it is
             if t == 0
                 y = img;
                 return
@@ -795,8 +810,11 @@ classdef ImagePerturbation < handle
         end
 
         function [least, most] = blurSlopes(padded, steps, t, half)
+            % bounds of the derivative of every pixel by the width, within half of t. They are the
+            % derivative at t plus room for how far the weights and their derivatives can move.
             [g, d] = ImagePerturbation.weights(steps, t);
             w = g / sum(g);
+            % quotient rule for w = g / sum(g)
             dw = (d - w * sum(d)) / sum(g);
             % ranges of the weights and of their derivatives within half of t
             low = max(t - half, 0);
@@ -808,6 +826,8 @@ classdef ImagePerturbation < handle
             peak = steps / sqrt(3);        % d grows with sigma up to here and falls after it
             between = steps > 0 & peak >= low & peak <= high;
             top(between) = max(top(between), exp(-1.5) * 3 * sqrt(3) ./ steps(between));
+            % g grows with sigma: the least weight has its own g smallest and the others largest,
+            % and the largest weight the other way round
             w0 = g0 ./ (g0 + sum(g1) - g1);
             w1 = g1 ./ (g1 + sum(g0) - g0);
             lo = bottom - w1 * sum(top);
@@ -835,6 +855,7 @@ classdef ImagePerturbation < handle
             if ~isscalar(target) || target ~= round(target) || target < 1 || target > outputs
                 error('The target must be a label from 1 to %d, or HalfSpaces with the unsafe outputs.', outputs);
             end
+            % row i reads y(target) - y(i) <= 0: another label scores at least as high
             G = -eye(outputs);
             G(:, target) = 1;
             G(target, :) = [];
@@ -846,6 +867,7 @@ classdef ImagePerturbation < handle
         end
 
         function yes = breaks(net, img, unsafe)
+            % whether the output for this image lies in one of the unsafe HalfSpaces
             y = double(reshape(net.evaluate(img), [], 1));
             yes = false;
             for i = 1:numel(unsafe)
